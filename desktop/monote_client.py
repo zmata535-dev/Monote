@@ -1,0 +1,716 @@
+#!/usr/bin/env python3
+"""Monote terminal client for Windows cmd, Linux terminals, and Python."""
+import json
+import os
+import platform
+import select
+import shutil
+import socket
+import subprocess
+import sys
+import textwrap
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+DISCOVERY_PORT = 45454
+DEFAULT_HTTP_PORT = 45455
+COLORS = ["#FFF2A8", "#FFD6E7", "#D7F5D0", "#D9E9FF", "#E9DCFF", "#FFE0BD",
+          "#CFFAFE", "#FCE7F3", "#E2F0CB", "#FFE4E1", "#E0F2FE", "#F3E8FF",
+          "#FEF3C7", "#DCFCE7", "#F1F5F9", "#FECACA"]
+COLOR_NAMES = ["Butter", "Pink", "Green", "Blue", "Lavender", "Peach", "Aqua", "Rose",
+               "Lime", "Blush", "Sky", "Lilac", "Amber", "Mint", "Cloud", "Coral"]
+DEVICE = platform.node() or "desktop-client"
+
+
+def data_path():
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA", Path.home()))
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    folder = base / "Monote"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / "notes.json", folder / "settings.json"
+
+
+NOTES_FILE, SETTINGS_FILE = data_path()
+
+
+def load_json(path, fallback):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return fallback
+
+
+def save_notes(notes):
+    NOTES_FILE.write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def save_settings(settings):
+    SETTINGS_FILE.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+
+def merge_notes(*groups):
+    by_id = {}
+    for group in groups:
+        for note in group:
+            if not isinstance(note, dict) or not note.get("id"):
+                continue
+            old = by_id.get(note["id"])
+            rank = (int(note.get("updated_at", 0)), str(note.get("updated_by", "")))
+            old_rank = (int(old.get("updated_at", 0)), str(old.get("updated_by", ""))) if old else None
+            if old is None or rank > old_rank:
+                by_id[note["id"]] = note
+    return sorted(by_id.values(), key=lambda note: int(note.get("updated_at", 0)), reverse=True)
+
+
+def replace_notes(server_notes):
+    """Use the broadcaster snapshot as the complete canonical client note set."""
+    return merge_notes(server_notes)
+
+
+def visible_notes(notes):
+    return [note for note in notes if not note.get("deleted", False)]
+
+
+def make_note(text, color, old=None, deleted=False):
+    stamp = int(time.time() * 1000)
+    if old:
+        stamp = max(stamp, int(old.get("updated_at", 0)) + 1)
+    note = {"id": old["id"] if old else str(uuid.uuid4()), "text": text, "color": color,
+            "deleted": deleted, "updated_at": stamp, "updated_by": DEVICE}
+    if old and "marked" in old:
+        note["marked"] = bool(old["marked"])
+    if old and "marker_line" in old:
+        note["marker_line"] = old["marker_line"]
+    return note
+
+
+def clipboard_text():
+    """Read Unicode text from the system clipboard when the platform supports it."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+            user32.OpenClipboard.restype = ctypes.c_int
+            user32.GetClipboardData.argtypes = [ctypes.c_uint]
+            user32.GetClipboardData.restype = ctypes.c_void_p
+            kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+            kernel32.GlobalLock.restype = ctypes.c_void_p
+            kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+            kernel32.GlobalUnlock.restype = ctypes.c_int
+            if not user32.OpenClipboard(None):
+                return ""
+            try:
+                handle = user32.GetClipboardData(13)  # CF_UNICODETEXT
+                if not handle:
+                    return ""
+                pointer = kernel32.GlobalLock(handle)
+                if not pointer:
+                    return ""
+                try:
+                    return ctypes.wstring_at(pointer)
+                finally:
+                    kernel32.GlobalUnlock(handle)
+            finally:
+                user32.CloseClipboard()
+        except Exception:
+            return ""
+
+    commands = (
+        ("wl-paste", "--no-newline"),
+        ("xclip", "-selection", "clipboard", "-o"),
+        ("xsel", "--clipboard", "--output"),
+    )
+    for command in commands:
+        try:
+            result = subprocess.run(command, check=True, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, timeout=2)
+            return result.stdout.decode("utf-8", errors="replace")
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return ""
+
+
+def normalize_newlines(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def read_body_windows(prompt):
+    import msvcrt
+    print(prompt, end="", flush=True)
+    body = []
+    escape = ""
+    paste_candidate = ""
+    in_paste = False
+    start = "\x1b[200~"
+    end = "\x1b[201~"
+    while True:
+        char = msvcrt.getwch()
+        if char in ("\x00", "\xe0"):
+            msvcrt.getwch()  # consume the second half of a console key sequence
+            continue
+        if in_paste:
+            if paste_candidate:
+                paste_candidate += char
+                if paste_candidate == end:
+                    in_paste = False
+                    paste_candidate = ""
+                elif end.startswith(paste_candidate):
+                    continue
+                else:
+                    body.append(paste_candidate)
+                    sys.stdout.write(paste_candidate)
+                    paste_candidate = ""
+            elif char == "\x1b":
+                paste_candidate = char
+            else:
+                body.append(char)
+                sys.stdout.write(char)
+            sys.stdout.flush()
+            continue
+        if escape:
+            escape += char
+            if escape == start:
+                in_paste = True
+                escape = ""
+            elif not start.startswith(escape):
+                escape = ""  # ignore unrelated console escape sequences
+            continue
+        if char == "\x1b":
+            escape = char
+        elif char == "\x16":  # Ctrl+V: read the clipboard directly, including newlines
+            pasted = clipboard_text()
+            body.append(pasted)
+            sys.stdout.write(pasted)
+            sys.stdout.flush()
+        elif char in ("\r", "\n"):
+            print()
+            break
+        elif char == "\x03":
+            raise KeyboardInterrupt
+        elif char in ("\b", "\x7f"):
+            if body and body[-1]:
+                body[-1] = body[-1][:-1]
+                sys.stdout.write("\b \b")
+                sys.stdout.flush()
+        else:
+            body.append(char)
+            sys.stdout.write(char)
+            sys.stdout.flush()
+    return normalize_newlines("".join(body))
+
+
+def read_body_posix(prompt):
+    if not sys.stdin.isatty():
+        return normalize_newlines(input(prompt))
+    import termios
+    import tty
+
+    fd = sys.stdin.fileno()
+    previous = termios.tcgetattr(fd)
+    buffer = bytearray()
+    escape = bytearray()
+    paste_candidate = bytearray()
+    in_paste = False
+    start = b"\x1b[200~"
+    end = b"\x1b[201~"
+
+    def echo(data):
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+
+    def append(data, show=True):
+        buffer.extend(data)
+        if show:
+            echo(data)
+
+    sys.stdout.write("\x1b[?2004h" + prompt)
+    sys.stdout.flush()
+    try:
+        tty.setraw(fd)
+        while True:
+            if (escape or paste_candidate) and not select.select([fd], [], [], 0.05)[0]:
+                if in_paste and paste_candidate:
+                    append(bytes(paste_candidate))
+                    paste_candidate.clear()
+                else:
+                    escape.clear()
+                continue
+            char = os.read(fd, 1)
+            if not char:
+                break
+
+            if in_paste:
+                if paste_candidate:
+                    paste_candidate.extend(char)
+                    if paste_candidate == end:
+                        in_paste = False
+                        paste_candidate.clear()
+                    elif end.startswith(paste_candidate):
+                        continue
+                    else:
+                        append(bytes(paste_candidate))
+                        paste_candidate.clear()
+                elif char == b"\x1b":
+                    paste_candidate.extend(char)
+                else:
+                    append(char)
+                continue
+
+            if escape:
+                escape.extend(char)
+                if escape == start:
+                    in_paste = True
+                    escape.clear()
+                elif start.startswith(escape):
+                    continue
+                else:
+                    escape.clear()  # ignore unrelated terminal escape sequences
+                continue
+
+            if char == b"\x1b":
+                escape.extend(char)
+            elif char in (b"\r", b"\n"):
+                break
+            elif char == b"\x03":
+                raise KeyboardInterrupt
+            elif char == b"\x16":  # Ctrl+V clipboard fallback
+                pasted = clipboard_text().encode("utf-8")
+                append(pasted)
+            elif char in (b"\x7f", b"\x08"):
+                if buffer:
+                    while buffer:
+                        previous_byte = buffer.pop()
+                        if (previous_byte & 0xC0) != 0x80:
+                            break
+                    echo(b"\b \b")
+            else:
+                append(char)
+        echo(b"\r\n")
+    finally:
+        sys.stdout.write("\x1b[?2004l")
+        sys.stdout.flush()
+        termios.tcsetattr(fd, termios.TCSADRAIN, previous)
+    return normalize_newlines(buffer.decode("utf-8", errors="replace"))
+
+
+def read_note_body(prompt="Note body (paste to include newlines and tabs): "):
+    if os.name == "nt":
+        return read_body_windows(prompt + "Ctrl+V pastes clipboard; Enter saves.")
+    return read_body_posix(prompt + "Ctrl+Shift+V pastes; Enter saves.")
+
+
+def discover_host(timeout=3.0):
+    found = {}
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("", DISCOVERY_PORT))
+        sock.settimeout(0.4)
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            try:
+                data, address = sock.recvfrom(4096)
+            except socket.timeout:
+                continue
+            try:
+                beacon = json.loads(data.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if beacon.get("app") == "monote" and beacon.get("kind") == "host":
+                found = {"ip": address[0], "port": int(beacon.get("port", DEFAULT_HTTP_PORT)),
+                         "device": beacon.get("device", "Monote broadcaster")}
+                break
+    finally:
+        sock.close()
+    return found
+
+
+def request_host(settings, push=False, notes=None):
+    ip = settings.get("ip", "").strip()
+    if not ip:
+        raise RuntimeError("No broadcaster set. Use Discover / connect first.")
+    port = int(settings.get("port", DEFAULT_HTTP_PORT))
+    url = f"http://{ip}:{port}/v1/{'sync' if push else 'notes'}"
+    body = json.dumps({"notes": notes or []}).encode("utf-8") if push else None
+    req = urllib.request.Request(url, data=body,
+                                 headers={"Content-Type": "application/json"} if push else {},
+                                 method="POST" if push else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=6) as response:
+            packet = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Could not sync with {ip}:{port}: {exc}") from exc
+    if packet.get("app") != "monote" or not isinstance(packet.get("notes"), list):
+        raise RuntimeError("Broadcaster returned an invalid Monote response.")
+    return packet["notes"]
+
+
+def clear_screen():
+    if os.name == "nt":
+        os.system("cls")
+    else:
+        sys.stdout.write("\033[2J\033[H")
+        sys.stdout.flush()
+
+
+def enable_windows_ansi():
+    if os.name == "nt":
+        try:
+            import ctypes
+            handle = ctypes.windll.kernel32.GetStdHandle(-11)
+            mode = ctypes.c_uint()
+            if ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+                ctypes.windll.kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+        except Exception:
+            pass
+
+
+def read_key():
+    if os.name == "nt":
+        import msvcrt
+        char = msvcrt.getwch()
+        if char in ("\x00", "\xe0"):
+            return {"H": "UP", "P": "DOWN", "K": "LEFT", "M": "RIGHT",
+                    "I": "PAGEUP", "Q": "PAGEDOWN", "G": "HOME", "O": "END"}.get(msvcrt.getwch(), "")
+        if char in ("\r", "\n"):
+            return "ENTER"
+        if char == "\x1b":
+            return "ESC"
+        if char == "\x03":
+            raise KeyboardInterrupt
+        return char
+    if not sys.stdin.isatty():
+        value = input("Select: ").strip()
+        return value[:1] if value else "ENTER"
+    import termios
+    import tty
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    try:
+        tty.setraw(fd)
+        char = os.read(fd, 1)
+        if char == b"\x1b":
+            if not select.select([fd], [], [], 0.08)[0]:
+                return "ESC"
+            second = os.read(fd, 1)
+            if second != b"[" or not select.select([fd], [], [], 0.08)[0]:
+                return "ESC"
+            sequence = bytearray()
+            while select.select([fd], [], [], 0.08)[0]:
+                part = os.read(fd, 1)
+                sequence.extend(part)
+                if part and 0x40 <= part[0] <= 0x7e:
+                    break
+            return {b"A": "UP", b"B": "DOWN", b"C": "RIGHT", b"D": "LEFT",
+                    b"5~": "PAGEUP", b"6~": "PAGEDOWN", b"H": "HOME", b"1~": "HOME",
+                    b"F": "END", b"4~": "END"}.get(bytes(sequence), "")
+        if char in (b"\r", b"\n"):
+            return "ENTER"
+        if char == b"\x03":
+            raise KeyboardInterrupt
+        if char in (b"\x7f", b"\x08"):
+            return "BACKSPACE"
+        return char.decode("utf-8", errors="ignore")
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+def read_menu(options, redraw=None):
+    """Arrow keys move; a numbered key runs that action without Enter."""
+    if not options:
+        return None
+    selected = 0
+    while True:
+        if redraw:
+            redraw(selected)
+        key = read_key()
+        if key == "UP":
+            selected = (selected - 1) % len(options)
+        elif key == "DOWN":
+            selected = (selected + 1) % len(options)
+        elif key == "ENTER":
+            return options[selected][0]
+        elif key in ("ESC", "BACKSPACE"):
+            return None
+        else:
+            for action, _label in options:
+                if str(action) == key:
+                    return action
+
+
+def note_color(text, color):
+    try:
+        red, green, blue = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+        return f"\033[38;2;{red};{green};{blue}m{text}\033[0m"
+    except (TypeError, ValueError, IndexError):
+        return text
+
+
+MAIN_MENU = [("1", "Open note"), ("2", "New note"), ("3", "Discover / connect"),
+             ("4", "Pull"), ("5", "Push"), ("6", "Refresh"), ("7", "Quit")]
+
+
+def draw(notes, settings, message="", selected=0):
+    clear_screen()
+    host = settings.get("ip") or "not connected"
+    print("MONOTE  |  local notes with optional LAN sync")
+    print(f"Monote Server: {host}:{settings.get('port', DEFAULT_HTTP_PORT)}")
+    print("=" * 62)
+    rows = visible_notes(notes)
+    if not rows:
+        print("  No notes yet.")
+    width = max(24, shutil.get_terminal_size(fallback=(80, 24)).columns - 8)
+    for index, note in enumerate(rows, 1):
+        body = str(note.get("text", ""))
+        preview = body.splitlines()[0] if body.splitlines() else ""
+        if len(preview) > width:
+            preview = preview[:max(1, width - 1)] + "…"
+        if "\n" in body:
+            preview += " …"
+        marker = "★ " if note.get("marked", False) or note.get("marker_line") is not None else ""
+        print(f"{index:>2}. {marker}" + note_color(preview, note.get("color", COLORS[0])))
+    print("=" * 62)
+    for index, (key, label) in enumerate(MAIN_MENU):
+        prefix = "\033[1m> " if index == selected else "  "
+        suffix = "\033[0m" if index == selected else ""
+        print(f"{prefix}{key} {label}{suffix}")
+    if message:
+        print(f"\n{message}")
+
+
+def choose_note(notes, prompt="Choose a note"):
+    rows = visible_notes(notes)
+    if not rows:
+        return None
+    selected = 0
+    while True:
+        clear_screen()
+        print(prompt)
+        print("Use ↑/↓ and Enter, or press a note number to open immediately. Esc goes back.\n")
+        for index, note in enumerate(rows):
+            body = str(note.get("text", ""))
+            preview = body.splitlines()[0] if body.splitlines() else "(empty note)"
+            marker = "> " if index == selected else "  "
+            star = "★ " if note.get("marked", False) or note.get("marker_line") is not None else ""
+            print(f"{marker}{index + 1:>2}. {star}" + note_color(preview, note.get("color", COLORS[0])))
+        key = read_key()
+        if key == "UP":
+            selected = (selected - 1) % len(rows)
+        elif key == "DOWN":
+            selected = (selected + 1) % len(rows)
+        elif key == "ENTER":
+            return rows[selected]
+        elif key in ("ESC", "BACKSPACE"):
+            return None
+        elif key.isdigit() and 1 <= int(key) <= len(rows):
+            return rows[int(key) - 1]
+
+
+def open_note(note, goto_marker=False):
+    marker_line = note.get("marker_line")
+    try:
+        marker_line = int(marker_line) if marker_line is not None else None
+    except (TypeError, ValueError):
+        marker_line = None
+    actions = [("1", "Edit"), ("2", "Background"),
+               ("3", "Replace marker" if marker_line is not None else "Set marker"),
+               ("4", "Go to marker"), ("5", "Delete"), ("6", "Back")]
+    body = str(note.get("text", ""))
+    width = max(24, shutil.get_terminal_size(fallback=(80, 24)).columns - 4)
+    body_lines = []
+    for line_number, paragraph in enumerate(normalize_newlines(body).split("\n")):
+        wrapped = textwrap.wrap(paragraph, width=width, replace_whitespace=False,
+                                drop_whitespace=False) or [""]
+        body_lines.extend((line_number, line) for line in wrapped)
+    selected = 0
+    offset = 0
+    if goto_marker and marker_line is not None:
+        offset = next((i for i, (line_number, _line) in enumerate(body_lines)
+                       if line_number == marker_line), 0)
+    while True:
+        clear_screen()
+        rows = shutil.get_terminal_size(fallback=(80, 24)).lines
+        viewport = max(1, rows - 8)
+        max_offset = max(0, len(body_lines) - viewport)
+        offset = min(max(offset, 0), max_offset)
+        color = note.get("color", COLORS[0])
+        marker = " ★ MARKED" if note.get("marked", False) else ""
+        print("MONOTE NOTE" + marker)
+        print("=" * 62)
+        visible = body_lines[offset:offset + viewport]
+        for row, (line_number, line) in enumerate(visible):
+            prefix = "▶ " if line_number == marker_line and (row == 0 or visible[row - 1][0] != line_number) else "  "
+            print(prefix + note_color(line, color))
+        if len(body_lines) > viewport:
+            print(f"\nLine {body_lines[offset][0] + 1} · view row {offset + 1}–{min(offset + viewport, len(body_lines))} of {len(body_lines)}")
+        print("=" * 62)
+        print("   ".join((f"[{key} {label}]" if i == selected else f"{key} {label}")
+                         for i, (key, label) in enumerate(actions)))
+        print("↑/↓ scroll · PgUp/PgDn page · ←/→ actions · Enter select · number runs · Esc back")
+        key = read_key()
+        if key == "UP":
+            offset = max(0, offset - 1)
+        elif key == "DOWN":
+            offset = min(max_offset, offset + 1)
+        elif key == "PAGEUP":
+            offset = max(0, offset - viewport)
+        elif key == "PAGEDOWN":
+            offset = min(max_offset, offset + viewport)
+        elif key == "HOME":
+            offset = 0
+        elif key == "END":
+            offset = max_offset
+        elif key == "LEFT":
+            selected = (selected - 1) % len(actions)
+        elif key == "RIGHT":
+            selected = (selected + 1) % len(actions)
+        elif key == "ENTER":
+            action = actions[selected][0]
+            if action == "3":
+                return action, body_lines[offset][0]
+            return action, None
+        elif key in ("ESC", "BACKSPACE"):
+            return "6", None
+        elif any(key == action for action, _label in actions):
+            if key == "3":
+                return key, body_lines[offset][0]
+            return key, None
+
+
+def choose_color(note):
+    options = [(str(i), name) for i, name in enumerate(COLOR_NAMES, 1)]
+    def redraw(selected):
+        clear_screen()
+        print("NOTE BACKGROUND\nUse arrows + Enter, or press a number to apply immediately; Esc cancels.\n")
+        for i, name in enumerate(COLOR_NAMES):
+            marker = "> " if i == selected else "  "
+            print(f"{marker}{i + 1:>2}. " + note_color(name, COLORS[i]))
+    choice = read_menu(options, redraw)
+    return COLORS[int(choice) - 1] if choice else None
+
+
+def confirm_delete():
+    options = [("1", "Keep note"), ("2", "Delete note")]
+    def redraw(selected):
+        clear_screen()
+        print("DELETE NOTE?\nThis will remove the note from this device.\n")
+        for i, (key, label) in enumerate(options):
+            prefix = "> " if i == selected else "  "
+            print(f"{prefix}{key} {label}")
+        print("Choose with arrows + Enter, or press a number immediately.")
+    return read_menu(options, redraw) == "2"
+
+
+def main():
+    notes = load_json(NOTES_FILE, [])
+    settings = load_json(SETTINGS_FILE, {"ip": "", "port": DEFAULT_HTTP_PORT})
+    if not settings.get("device_id"):
+        settings["device_id"] = uuid.uuid4().hex
+        save_settings(settings)
+    global DEVICE
+    DEVICE = f"{platform.node() or 'desktop'}:{settings['device_id']}"
+    message = ""
+    while True:
+        choice = read_menu(MAIN_MENU, lambda selected: draw(notes, settings, message, selected))
+        message = ""
+        if choice is None:
+            continue
+        try:
+            if choice == "1":
+                note = choose_note(notes, "Note number to open: ")
+                goto_marker = False
+                while note:
+                    action, current_line = open_note(note, goto_marker)
+                    goto_marker = False
+                    if action == "1":
+                        text = read_note_body("Replace note body (paste to include newlines and tabs): ")
+                        if text.strip():
+                            note = make_note(text, note.get("color", COLORS[0]), note)
+                            notes = merge_notes(notes, [note])
+                            save_notes(notes)
+                    elif action == "2":
+                        color = choose_color(note)
+                        if color:
+                            note = make_note(note.get("text", ""), color, note)
+                            notes = merge_notes(notes, [note])
+                            save_notes(notes)
+                    elif action == "3":
+                        note = make_note(note.get("text", ""), note.get("color", COLORS[0]), note)
+                        note["marker_line"] = current_line
+                        notes = merge_notes(notes, [note])
+                        save_notes(notes)
+                        message = f"Marker replaced at line {current_line + 1}."
+                        goto_marker = True
+                    elif action == "4":
+                        if note.get("marker_line") is None:
+                            message = "No marker set for this note."
+                        else:
+                            goto_marker = True
+                    elif action == "5":
+                        if not confirm_delete():
+                            message = "Delete canceled."
+                            continue
+                        tombstone = make_note(note.get("text", ""), note.get("color", COLORS[0]), note, True)
+                        notes = merge_notes(notes, [tombstone])
+                        save_notes(notes)
+                        note = None
+                        message = "Note deleted. Push to sync the deletion."
+                    else:
+                        note = None
+                    if note:
+                        note = next((item for item in notes if item.get("id") == note.get("id")), None)
+            elif choice == "2":
+                text = read_note_body()
+                if text.strip():
+                    notes = merge_notes(notes, [make_note(text, COLORS[(len(notes) + 1) % len(COLORS)])])
+                    save_notes(notes)
+                    message = "Note created locally."
+            elif choice == "3":
+                print("Searching for Monote broadcasters…")
+                found = discover_host()
+                if found:
+                    settings.update(found)
+                    save_settings(settings)
+                    message = f"Connected to {found['device']} at {found['ip']}:{found['port']}."
+                else:
+                    ip = input("No beacon found. Enter broadcaster IP (blank to cancel): ").strip()
+                    if ip:
+                        settings["ip"] = ip
+                        settings["port"] = DEFAULT_HTTP_PORT
+                        save_settings(settings)
+                        message = f"Broadcaster set to {ip}:{DEFAULT_HTTP_PORT}."
+            elif choice == "4":
+                notes = replace_notes(request_host(settings))
+                save_notes(notes)
+                message = "Replaced local notes with the Monote Server's authoritative note set."
+            elif choice == "5":
+                notes = replace_notes(request_host(settings, push=True, notes=notes))
+                save_notes(notes)
+                message = "Pushed new notes and markers; refreshed from the server's authoritative set."
+            elif choice == "6":
+                notes = load_json(NOTES_FILE, [])
+                message = f"Refreshed · {len(visible_notes(notes))} note(s)."
+            elif choice == "7":
+                break
+            else:
+                message = "Choose a menu number from 1 to 7."
+        except (RuntimeError, OSError, ValueError) as exc:
+            message = str(exc)
+        except (KeyboardInterrupt, EOFError):
+            break
+    print("Monote closed.")
+
+
+if __name__ == "__main__":
+    enable_windows_ansi()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nMonote closed.")

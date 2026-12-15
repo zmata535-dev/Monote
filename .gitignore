@@ -1,0 +1,8 @@
+android/.gradle/
+android/**/build/
+android-client/.gradle/
+android-client/**/build/
+desktop/build/
+desktop/.venv/
+desktop/__pycache__/
+desktop/*.spec

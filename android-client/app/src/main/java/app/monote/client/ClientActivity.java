@@ -1,0 +1,86 @@
+package app.monote.client;
+
+import android.app.*;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.*;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+import org.json.*;
+
+public class ClientActivity extends Activity {
+    private LinearLayout list,actionDock;
+    private EditText host;
+    private TextView status,title,caption;
+    private View linkPanel;
+    private Button add;
+    private SwipeRefreshLayout swipe;
+    private ScrollView pageScroll;
+    private JSONArray notes;
+    private int nextColor;
+    private String openNoteId;
+
+    private int dp(float value){return (int)(value*getResources().getDisplayMetrics().density+0.5f);}
+    private TextView label(String text,int size){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(Color.rgb(40,36,46));return t;}
+    private GradientDrawable rounded(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+
+    public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(Color.rgb(247,244,250));getWindow().setNavigationBarColor(Color.rgb(247,244,250));notes=ClientData.load(this);build();render();}
+
+    private void build(){
+        FrameLayout frame=new FrameLayout(this);swipe=new SwipeRefreshLayout(this);swipe.setColorSchemeColors(Color.rgb(103,80,164));
+        pageScroll=new ScrollView(this);pageScroll.setFillViewport(true);ScrollView scroll=pageScroll;
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(22),dp(28),dp(22),dp(100));root.setBackgroundColor(Color.rgb(247,244,250));scroll.addView(root);swipe.addView(scroll);frame.addView(swipe,new FrameLayout.LayoutParams(-1,-1));setContentView(frame);
+        swipe.setOnRefreshListener(this::refreshFromGesture);
+
+        title=label("Monote",29);title.setTypeface(null,Typeface.BOLD);root.addView(title);
+        caption=label("Your private notes, synced when you choose.",14);caption.setPadding(0,dp(2),0,dp(16));root.addView(caption);
+        LinearLayout link=new LinearLayout(this);link.setOrientation(LinearLayout.VERTICAL);link.setPadding(dp(14),dp(10),dp(14),dp(12));link.setBackground(rounded(Color.WHITE,18));linkPanel=link;root.addView(link);
+        host=new EditText(this);host.setSingleLine(true);host.setHint("Broadcaster IP address");host.setText(getPreferences(0).getString("host_ip",""));link.addView(host);
+        LinearLayout buttons=new LinearLayout(this);
+        Button discover=new Button(this);discover.setText("Discover");discover.setAllCaps(false);discover.setOnClickListener(v->discover());buttons.addView(discover,new LinearLayout.LayoutParams(0,-2,1));
+        Button push=new Button(this);push.setText("Push");push.setAllCaps(false);push.setOnClickListener(v->sync(true));buttons.addView(push,new LinearLayout.LayoutParams(0,-2,1));
+        Button pull=new Button(this);pull.setText("Pull");pull.setAllCaps(false);pull.setOnClickListener(v->sync(false));buttons.addView(pull,new LinearLayout.LayoutParams(0,-2,1));link.addView(buttons);
+        status=label("Push imports new notes and syncs markers. The server controls note content.",12);status.setPadding(dp(2),dp(4),dp(2),0);link.addView(status);
+
+        add=new Button(this);add.setText("+  New note");add.setAllCaps(false);add.setOnClickListener(v->edit(null));LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.setMargins(0,dp(14),0,dp(10));root.addView(add,ap);
+        list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);root.addView(list);
+        actionDock=new LinearLayout(this);actionDock.setGravity(Gravity.CENTER);actionDock.setVisibility(View.GONE);actionDock.setPadding(dp(8),dp(6),dp(8),dp(6));
+        FrameLayout.LayoutParams dpParams=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);dpParams.setMargins(0,0,dp(22),dp(24));frame.addView(actionDock,dpParams);
+    }
+
+    private void discover(){status.setText("Looking for a Monote Server…");LanSync.discover(this,(ip,port)->runOnUiThread(()->{if(ip==null){status.setText("No server found. Enter its IP address and try again.");return;}host.setText(ip);getPreferences(0).edit().putString("host_ip",ip).putInt("host_port",port).apply();status.setText("Found Monote Server at "+ip+":"+port);}));}
+    private void refreshFromGesture(){String ip=host.getText().toString().trim();if(ip.isEmpty()){notes=ClientData.load(this);render();swipe.setRefreshing(false);status.setText("Refreshed local notes.");}else sync(false);}
+    private void sync(boolean push){String ip=host.getText().toString().trim();if(ip.isEmpty()){status.setText("Discover a server or enter its IP first.");swipe.setRefreshing(false);return;}int port=getPreferences(0).getInt("host_port",45455);getPreferences(0).edit().putString("host_ip",ip).apply();status.setText(push?"Pushing notes and markers…":"Pulling notes…");new Thread(()->{try{JSONArray remote=LanSync.request(ip,port,push,notes);JSONArray authoritative=ClientData.replaceSaved(this,remote);notes=authoritative;runOnUiThread(()->{status.setText((push?"Pushed":"Pulled")+" · "+ClientData.visible(authoritative).length()+" notes synced");render();swipe.setRefreshing(false);});}catch(Exception e){runOnUiThread(()->{status.setText("Sync failed: "+e.getMessage());swipe.setRefreshing(false);});}},"monote-sync").start();}
+
+    private JSONObject find(String id){for(int i=0;i<notes.length();i++){JSONObject n=notes.optJSONObject(i);if(n!=null&&id.equals(n.optString("id")))return n;}return null;}
+    private void persist(){notes=ClientData.mergeSaved(this,notes);}
+
+    private void render(){
+        list.removeAllViews();notes=ClientData.load(this);JSONObject opened=openNoteId==null?null:find(openNoteId);
+        if(opened!=null&&opened.optBoolean("deleted",false)){openNoteId=null;opened=null;}
+        boolean detail=opened!=null;caption.setVisibility(detail?View.GONE:View.VISIBLE);linkPanel.setVisibility(detail?View.GONE:View.VISIBLE);add.setVisibility(detail?View.GONE:View.VISIBLE);actionDock.setVisibility(detail?View.VISIBLE:View.GONE);
+        if(detail){renderDetail(opened);return;}
+        JSONArray visible=ClientData.visible(notes);if(visible.length()==0){TextView empty=label("No notes yet. Add one, or pull from Monote Server.",15);empty.setGravity(Gravity.CENTER);empty.setPadding(0,dp(32),0,dp(32));list.addView(empty);return;}
+        for(int i=0;i<visible.length();i++){JSONObject note=visible.optJSONObject(i);if(note==null)continue;String id=note.optString("id"),color=note.optString("color",ClientData.COLORS[0]);LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(16),dp(15),dp(16),dp(15));try{card.setBackground(rounded(Color.parseColor(color),18));}catch(Exception ex){card.setBackground(rounded(Color.LTGRAY,18));}LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(0,0,0,dp(10));list.addView(card,cp);String body=note.optString("text"),preview=body.split("\n",2)[0];if(body.contains("\n"))preview+=" …";TextView text=label(preview,16);card.setOnClickListener(v->{openNoteId=id;render();pageScroll.post(()->pageScroll.scrollTo(0,0));});card.addView(text,new LinearLayout.LayoutParams(0,-2,1));if(note.optBoolean("marked",false)){TextView marker=label("★",21);marker.setTextColor(Color.rgb(103,80,164));marker.setContentDescription("Marked note");card.addView(marker);}}
+    }
+
+    private void renderDetail(JSONObject note){
+        Button back=new Button(this);back.setText("‹  All notes");back.setAllCaps(false);back.setOnClickListener(v->{openNoteId=null;render();});list.addView(back);
+        LinearLayout paper=new LinearLayout(this);paper.setOrientation(LinearLayout.VERTICAL);paper.setPadding(dp(20),dp(22),dp(20),dp(22));try{paper.setBackground(rounded(Color.parseColor(note.optString("color",ClientData.COLORS[0])),22));}catch(Exception ex){paper.setBackground(rounded(Color.LTGRAY,22));}LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.setMargins(0,dp(14),0,dp(14));list.addView(paper,pp);
+        TextView body=label(note.optString("text"),21);body.setTextIsSelectable(true);body.setGravity(Gravity.TOP|Gravity.START);paper.addView(body);
+        Button editButton=new Button(this);editButton.setText("Edit note");editButton.setAllCaps(false);String id=note.optString("id");editButton.setOnClickListener(v->edit(id));list.addView(editButton);
+        actionDock.removeAllViews();actionDock.addView(floatingButton(note.optBoolean("marked",false)?"★":"☆",note.optBoolean("marked",false)?"Remove marker":"Add marker",()->toggleMarker(id)));actionDock.addView(floatingButton("●","Choose note color",()->chooseColor(id)));actionDock.addView(floatingButton("×","Delete note",()->remove(id)));
+    }
+
+    private TextView floatingButton(String glyph,String description,Runnable action){TextView button=new TextView(this);button.setText(glyph);button.setTextSize(23);button.setTextColor(Color.WHITE);button.setGravity(Gravity.CENTER);button.setContentDescription(description);button.setBackground(rounded(Color.rgb(103,80,164),56));button.setElevation(dp(8));button.setOnClickListener(v->action.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(54),dp(54));lp.setMargins(dp(5),0,dp(5),0);button.setLayoutParams(lp);return button;}
+
+    private void edit(String id){JSONObject old=id==null?null:find(id);EditText input=new EditText(this);input.setHint("Write a note…");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setMinLines(4);input.setGravity(Gravity.TOP|Gravity.START);if(old!=null)input.setText(old.optString("text"));String color=old==null?ClientData.COLORS[(nextColor++)%ClientData.COLORS.length]:old.optString("color",ClientData.COLORS[0]);new AlertDialog.Builder(this).setTitle(old==null?"New note":"Edit note").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{String value=input.getText().toString();if(value.trim().isEmpty())return;notes=ClientData.merge(notes,new JSONArray().put(ClientData.changed(this,id,value,color,false)));persist();render();}).show();}
+    private void chooseColor(String id){new AlertDialog.Builder(this).setTitle("Note background").setItems(ClientData.COLOR_NAMES,(d,index)->applyColor(id,index)).show();}
+    private void applyColor(String id,int index){JSONObject n=find(id);if(n==null)return;notes=ClientData.merge(notes,new JSONArray().put(ClientData.changed(this,id,n.optString("text"),ClientData.COLORS[index],false)));persist();render();}
+    private void toggleMarker(String id){JSONObject n=find(id);if(n==null)return;JSONObject changed=ClientData.changed(this,id,n.optString("text"),n.optString("color",ClientData.COLORS[0]),false);try{changed.put("marked",!n.optBoolean("marked",false));}catch(JSONException ignored){}notes=ClientData.merge(notes,new JSONArray().put(changed));persist();render();}
+    private void remove(String id){JSONObject n=find(id);if(n==null)return;new AlertDialog.Builder(this).setTitle("Delete note?").setMessage("This note will be removed from this device.").setNegativeButton("Keep note",null).setPositiveButton("Delete",(d,w)->removeConfirmed(id)).show();}
+    private void removeConfirmed(String id){JSONObject n=find(id);if(n==null)return;notes=ClientData.merge(notes,new JSONArray().put(ClientData.changed(this,id,n.optString("text"),n.optString("color"),true)));persist();openNoteId=null;render();}
+}
