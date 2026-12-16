@@ -150,167 +150,100 @@ def normalize_newlines(text):
 
 
 def read_body_windows(prompt, initial=""):
-    import msvcrt
-    print(prompt, end="", flush=True)
-    initial = normalize_newlines(initial)
-    body = [initial] if initial else []
-    if initial:
-        sys.stdout.write(initial)
-        sys.stdout.flush()
-    escape = ""
-    paste_candidate = ""
-    in_paste = False
-    start = "\x1b[200~"
-    end = "\x1b[201~"
-    while True:
-        char = msvcrt.getwch()
-        if char in ("\x00", "\xe0"):
-            msvcrt.getwch()  # consume the second half of a console key sequence
-            continue
-        if in_paste:
-            if paste_candidate:
-                paste_candidate += char
-                if paste_candidate == end:
-                    in_paste = False
-                    paste_candidate = ""
-                elif end.startswith(paste_candidate):
-                    continue
-                else:
-                    body.append(paste_candidate)
-                    sys.stdout.write(paste_candidate)
-                    paste_candidate = ""
-            elif char == "\x1b":
-                paste_candidate = char
-            else:
-                body.append(char)
-                sys.stdout.write(char)
-            sys.stdout.flush()
-            continue
-        if escape:
-            escape += char
-            if escape == start:
-                in_paste = True
-                escape = ""
-            elif not start.startswith(escape):
-                escape = ""  # ignore unrelated console escape sequences
-            continue
-        if char == "\x1b":
-            escape = char
-        elif char == "\x16":  # Ctrl+V: read the clipboard directly, including newlines
-            pasted = clipboard_text()
-            body.append(pasted)
-            sys.stdout.write(pasted)
-            sys.stdout.flush()
-        elif char in ("\r", "\n"):
-            print()
-            break
-        elif char == "\x03":
-            raise KeyboardInterrupt
-        elif char in ("\b", "\x7f"):
-            if body and body[-1]:
-                body[-1] = body[-1][:-1]
-                sys.stdout.write("\b \b")
-                sys.stdout.flush()
-        else:
-            body.append(char)
-            sys.stdout.write(char)
-            sys.stdout.flush()
-    return normalize_newlines("".join(body))
+    return _read_body_editor(prompt, initial)
 
 
 def read_body_posix(prompt, initial=""):
     if not sys.stdin.isatty():
         return normalize_newlines(input(prompt))
-    import termios
-    import tty
+    return _read_body_editor(prompt, initial)
 
-    fd = sys.stdin.fileno()
-    previous = termios.tcgetattr(fd)
-    initial = normalize_newlines(initial)
-    buffer = bytearray(initial.encode("utf-8"))
-    escape = bytearray()
-    paste_candidate = bytearray()
-    in_paste = False
-    start = b"\x1b[200~"
-    end = b"\x1b[201~"
 
-    def echo(data):
-        sys.stdout.buffer.write(data)
-        sys.stdout.buffer.flush()
+def _read_body_editor(prompt, initial=""):
+    """Edit a multiline note with a movable cursor on either desktop platform."""
+    value = normalize_newlines(initial)
+    cursor = len(value)
+    width = max(20, shutil.get_terminal_size(fallback=(80, 24)).columns)
+    header = prompt + "←/→ move · Home/End line · Ctrl+A/E line start/end · Ctrl+V paste · Enter save"
 
-    def append(data, show=True):
-        buffer.extend(data)
-        if show:
-            echo(data)
-
-    sys.stdout.write("\x1b[?2004h" + prompt + initial)
-    sys.stdout.flush()
-    try:
-        tty.setraw(fd)
-        while True:
-            if (escape or paste_candidate) and not select.select([fd], [], [], 0.05)[0]:
-                if in_paste and paste_candidate:
-                    append(bytes(paste_candidate))
-                    paste_candidate.clear()
-                else:
-                    escape.clear()
-                continue
-            char = os.read(fd, 1)
-            if not char:
-                break
-
-            if in_paste:
-                if paste_candidate:
-                    paste_candidate.extend(char)
-                    if paste_candidate == end:
-                        in_paste = False
-                        paste_candidate.clear()
-                    elif end.startswith(paste_candidate):
-                        continue
-                    else:
-                        append(bytes(paste_candidate))
-                        paste_candidate.clear()
-                elif char == b"\x1b":
-                    paste_candidate.extend(char)
-                else:
-                    append(char)
-                continue
-
-            if escape:
-                escape.extend(char)
-                if escape == start:
-                    in_paste = True
-                    escape.clear()
-                elif start.startswith(escape):
-                    continue
-                else:
-                    escape.clear()  # ignore unrelated terminal escape sequences
-                continue
-
-            if char == b"\x1b":
-                escape.extend(char)
-            elif char in (b"\r", b"\n"):
-                break
-            elif char == b"\x03":
-                raise KeyboardInterrupt
-            elif char == b"\x16":  # Ctrl+V clipboard fallback
-                pasted = clipboard_text().encode("utf-8")
-                append(pasted)
-            elif char in (b"\x7f", b"\x08"):
-                if buffer:
-                    while buffer:
-                        previous_byte = buffer.pop()
-                        if (previous_byte & 0xC0) != 0x80:
-                            break
-                    echo(b"\b \b")
-            else:
-                append(char)
-        echo(b"\r\n")
-    finally:
-        sys.stdout.write("\x1b[?2004l")
+    def redraw():
+        before = value[:cursor]
+        lines = value.split("\n")
+        line_index = before.count("\n")
+        column = len(before.rsplit("\n", 1)[-1])
+        display_row = sum(max(1, (len(line) + width - 1) // width) for line in lines[:line_index])
+        display_row += column // width
+        display_col = column % width
+        sys.stdout.write("\033[H\033[J" + header + "\n" + value)
+        end_row = sum(max(1, (len(line) + width - 1) // width) for line in lines) - 1
+        up = end_row - display_row
+        if up:
+            sys.stdout.write(f"\033[{up}A")
+        sys.stdout.write(f"\r\033[{display_col + 1}G")
         sys.stdout.flush()
-        termios.tcsetattr(fd, termios.TCSADRAIN, previous)
-    return normalize_newlines(buffer.decode("utf-8", errors="replace"))
+
+    if os.name != "nt":
+        import termios
+        import tty
+        fd = sys.stdin.fileno()
+        previous = termios.tcgetattr(fd)
+        tty.setraw(fd)
+    else:
+        previous = None
+    if os.name != "nt":
+        sys.stdout.write("\033[?2004h")
+        sys.stdout.flush()
+    redraw()
+    try:
+        while True:
+            key = read_key()
+            if isinstance(key, tuple) and key[0] == "PASTE":
+                pasted = normalize_newlines(key[1])
+                value = value[:cursor] + pasted + value[cursor:]
+                cursor += len(pasted)
+                redraw()
+                continue
+            if key == "ENTER":
+                break
+            if key in ("LEFT", "RIGHT", "HOME", "END"):
+                if key == "LEFT":
+                    cursor = max(0, cursor - 1)
+                elif key == "RIGHT":
+                    cursor = min(len(value), cursor + 1)
+                elif key == "HOME":
+                    cursor = value.rfind("\n", 0, cursor) + 1
+                else:
+                    end = value.find("\n", cursor)
+                    cursor = len(value) if end < 0 else end
+            elif key == "BACKSPACE":
+                if cursor:
+                    value = value[:cursor - 1] + value[cursor:]
+                    cursor -= 1
+            elif key == "DELETE":
+                if cursor < len(value):
+                    value = value[:cursor] + value[cursor + 1:]
+            elif key in ("\x01",):  # Ctrl+A: start of line
+                cursor = value.rfind("\n", 0, cursor) + 1
+            elif key == "\x05":  # Ctrl+E: end of line
+                end = value.find("\n", cursor)
+                cursor = len(value) if end < 0 else end
+            elif key == "\x16":
+                pasted = normalize_newlines(clipboard_text())
+                value = value[:cursor] + pasted + value[cursor:]
+                cursor += len(pasted)
+            elif key and len(key) == 1 and key.isprintable():
+                value = value[:cursor] + key + value[cursor:]
+                cursor += len(key)
+            else:
+                continue
+            redraw()
+        sys.stdout.write("\r\n")
+    finally:
+        if os.name != "nt":
+            sys.stdout.write("\033[?2004l")
+            sys.stdout.flush()
+            termios.tcsetattr(fd, termios.TCSADRAIN, previous)
+    return normalize_newlines(value)
 
 
 def read_note_body(prompt="Note body (paste to include newlines and tabs): ", initial=""):
@@ -440,7 +373,7 @@ def decode_csi(sequence):
             except ValueError:
                 return ""
     return {"A": "UP", "B": "DOWN", "C": "RIGHT", "D": "LEFT",
-            "5~": "PAGEUP", "6~": "PAGEDOWN", "H": "HOME", "1~": "HOME",
+            "5~": "PAGEUP", "6~": "PAGEDOWN", "3~": "DELETE", "H": "HOME", "1~": "HOME",
             "F": "END", "4~": "END"}.get(sequence, "")
 
 
@@ -479,7 +412,7 @@ def read_windows_console_event():
     handle = kernel32.GetStdHandle(-10)
     key_names = {0x25: "LEFT", 0x26: "UP", 0x27: "RIGHT", 0x28: "DOWN",
                  0x21: "PAGEUP", 0x22: "PAGEDOWN", 0x24: "HOME", 0x23: "END",
-                 0x0D: "ENTER", 0x1B: "ESC", 0x08: "BACKSPACE"}
+                 0x0D: "ENTER", 0x1B: "ESC", 0x08: "BACKSPACE", 0x2E: "DELETE"}
 
     def peek_record(timeout_ms=0):
         if timeout_ms and kernel32.WaitForSingleObject(handle, timeout_ms) != 0:
@@ -539,6 +472,8 @@ def read_windows_console_event():
             key = record.event.key
             if key.virtual_key == 0x03 or key.char == "\x03":
                 raise KeyboardInterrupt
+            if key.char == "\t":
+                return "TAB"
             return key_names.get(key.virtual_key, key.char)
         if record.event_type == 2:
             mouse = record.event.mouse
@@ -557,9 +492,12 @@ def read_key():
         char = msvcrt.getwch()
         if char in ("\x00", "\xe0"):
             return {"H": "UP", "P": "DOWN", "K": "LEFT", "M": "RIGHT",
-                    "I": "PAGEUP", "Q": "PAGEDOWN", "G": "HOME", "O": "END"}.get(msvcrt.getwch(), "")
+                    "I": "PAGEUP", "Q": "PAGEDOWN", "G": "HOME", "O": "END",
+                    "S": "DELETE"}.get(msvcrt.getwch(), "")
         if char in ("\r", "\n"):
             return "ENTER"
+        if char == "\t":
+            return "TAB"
         if char == "\x1b":
             if not msvcrt.kbhit():
                 return "ESC"
@@ -602,13 +540,37 @@ def read_key():
                 sequence.extend(part)
                 if part and 0x40 <= part[0] <= 0x7e:
                     break
-            return decode_csi(bytes(sequence).decode("ascii", errors="ignore"))
+            sequence_text = bytes(sequence).decode("ascii", errors="ignore")
+            if sequence_text == "200~":
+                pasted = bytearray()
+                ending = b"\x1b[201~"
+                pending = bytearray()
+                while True:
+                    part = os.read(fd, 1)
+                    if not part:
+                        break
+                    pending.extend(part)
+                    if pending.endswith(ending):
+                        pasted.extend(pending[:-len(ending)])
+                        break
+                    while pending and not ending.startswith(pending):
+                        pasted.append(pending.pop(0))
+                return ("PASTE", pasted.decode("utf-8", errors="replace"))
+            return decode_csi(sequence_text)
         if char in (b"\r", b"\n"):
             return "ENTER"
+        if char == b"\t":
+            return "TAB"
         if char == b"\x03":
             raise KeyboardInterrupt
         if char in (b"\x7f", b"\x08"):
             return "BACKSPACE"
+        if char[0] >= 0xC2:
+            size = 2 if char[0] < 0xE0 else 3 if char[0] < 0xF0 else 4
+            tail = bytearray(char)
+            while len(tail) < size:
+                tail.extend(os.read(fd, 1))
+            return tail.decode("utf-8", errors="replace")
         return char.decode("utf-8", errors="ignore")
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
@@ -648,7 +610,7 @@ def note_color(text, color):
 
 
 MAIN_MENU = [("1", "Open note"), ("2", "New note"), ("3", "Discover / connect"),
-             ("4", "Pull"), ("5", "Push"), ("6", "Refresh"), ("7", "Quit")]
+             ("4", "Refresh"), ("5", "Quit")]
 
 
 def draw(notes, settings, message="", selected=0):
@@ -717,7 +679,8 @@ def open_note(note, goto_marker=False):
         marker_line = None
     actions = [("1", "Edit"), ("2", "Background"),
                ("3", "Replace marker" if marker_line is not None else "Set marker"),
-               ("4", "Goto mark"), ("5", "Delete"), ("6", "Back")]
+               ("4", "Goto mark"), ("5", "Delete"), ("6", "Push"),
+               ("7", "Pull"), ("8", "Back")]
     body = str(note.get("text", ""))
     width = max(24, shutil.get_terminal_size(fallback=(80, 24)).columns - 4)
     body_lines = []
@@ -813,6 +776,70 @@ def confirm_delete():
     return read_menu(options, redraw) == "2"
 
 
+def connect_screen(settings):
+    """Edit a broadcaster address or discover one from the same control row."""
+    value = str(settings.get("ip", ""))
+    cursor = len(value)
+    focus = 0  # 0: address field, 1: Discover button
+    status = "Tab moves between the address field and Discover. Enter saves or activates."
+    field_width = 28
+    prefix = "Broadcaster IP: ["
+
+    def redraw():
+        clear_screen()
+        print("CONNECT TO MONOTE SERVER\n")
+        shown = value[:field_width].ljust(field_width)
+        button = "[ Discover ]"
+        if focus == 1:
+            button = "\033[1m[ Discover ]\033[0m"
+        print(prefix + shown + "] " + button)
+        print("\n" + status)
+        if focus == 0:
+            column = len(prefix) + min(cursor, field_width) + 1
+            sys.stdout.write(f"\033[3;{column}H")
+            sys.stdout.flush()
+
+    while True:
+        redraw()
+        key = read_key()
+        if key == "ESC":
+            return "Connection setup canceled."
+        if key == "TAB":
+            focus = 1 - focus
+        elif key == "ENTER":
+            if focus == 1:
+                status = "Searching for Monote broadcasters…"
+                redraw()
+                found = discover_host()
+                if found:
+                    settings.update(found)
+                    save_settings(settings)
+                    return f"Connected to {found['device']} at {found['ip']}:{found['port']}."
+                status = "No broadcaster found. Enter an IP address or try Discover again."
+            elif value.strip():
+                settings["ip"] = value.strip()
+                settings.setdefault("port", DEFAULT_HTTP_PORT)
+                save_settings(settings)
+                return f"Broadcaster set to {settings['ip']}:{settings['port']}."
+        elif focus == 0:
+            if key == "LEFT":
+                cursor = max(0, cursor - 1)
+            elif key == "RIGHT":
+                cursor = min(len(value), cursor + 1)
+            elif key == "HOME":
+                cursor = 0
+            elif key == "END":
+                cursor = len(value)
+            elif key == "BACKSPACE" and cursor:
+                value = value[:cursor - 1] + value[cursor:]
+                cursor -= 1
+            elif key == "DELETE" and cursor < len(value):
+                value = value[:cursor] + value[cursor + 1:]
+            elif key and len(key) == 1 and key.isprintable():
+                value = value[:cursor] + key + value[cursor:]
+                cursor += 1
+
+
 def main():
     notes = load_json(NOTES_FILE, [])
     settings = load_json(SETTINGS_FILE, {"ip": "", "port": DEFAULT_HTTP_PORT})
@@ -872,6 +899,29 @@ def main():
                         save_notes(notes)
                         note = None
                         message = "Note deleted. Push to sync the deletion."
+                    elif action == "6":
+                        notes = replace_notes(request_host(settings, push=True, notes=[note]))
+                        save_notes(notes)
+                        note = next((item for item in notes if item.get("id") == note.get("id")), None)
+                        if note and note.get("deleted", False):
+                            note = None
+                        message = "Pushed this note; refreshed from the server's authoritative set."
+                    elif action == "7":
+                        server_notes = request_host(settings)
+                        server_note = next((item for item in server_notes
+                                            if item.get("id") == note.get("id")), None)
+                        if server_note is None:
+                            message = "No server copy of this note was found."
+                        else:
+                            notes = [server_note if item.get("id") == note.get("id") else item
+                                     for item in notes]
+                            save_notes(notes)
+                            if server_note.get("deleted", False):
+                                note = None
+                                message = "This note was deleted on Monote Server."
+                            else:
+                                note = server_note
+                                message = "Pulled this note from Monote Server."
                     else:
                         note = None
                     if note:
@@ -883,34 +933,14 @@ def main():
                     save_notes(notes)
                     message = "Note created locally."
             elif choice == "3":
-                print("Searching for Monote broadcasters…")
-                found = discover_host()
-                if found:
-                    settings.update(found)
-                    save_settings(settings)
-                    message = f"Connected to {found['device']} at {found['ip']}:{found['port']}."
-                else:
-                    ip = input("No beacon found. Enter broadcaster IP (blank to cancel): ").strip()
-                    if ip:
-                        settings["ip"] = ip
-                        settings["port"] = DEFAULT_HTTP_PORT
-                        save_settings(settings)
-                        message = f"Broadcaster set to {ip}:{DEFAULT_HTTP_PORT}."
+                message = connect_screen(settings)
             elif choice == "4":
-                notes = replace_notes(request_host(settings))
-                save_notes(notes)
-                message = "Replaced local notes with the Monote Server's authoritative note set."
-            elif choice == "5":
-                notes = replace_notes(request_host(settings, push=True, notes=notes))
-                save_notes(notes)
-                message = "Pushed new notes and markers; refreshed from the server's authoritative set."
-            elif choice == "6":
                 notes = load_json(NOTES_FILE, [])
                 message = f"Refreshed · {len(visible_notes(notes))} note(s)."
-            elif choice == "7":
+            elif choice == "5":
                 break
             else:
-                message = "Choose a menu number from 1 to 7."
+                message = "Choose a menu number from 1 to 5."
         except (RuntimeError, OSError, ValueError) as exc:
             message = str(exc)
         except (KeyboardInterrupt, EOFError, QuitRequested):
