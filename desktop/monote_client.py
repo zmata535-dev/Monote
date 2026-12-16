@@ -400,19 +400,19 @@ def mouse_reporting():
             mode = ctypes.c_uint()
             if kernel32.GetConsoleMode(input_handle, ctypes.byref(mode)):
                 input_mode = mode.value
-                mouse_mode = (input_mode | 0x0010 | 0x0080) & ~0x0040
+                mouse_mode = (input_mode | 0x0010 | 0x0080 | 0x0200) & ~0x0040
                 if kernel32.SetConsoleMode(input_handle, mouse_mode):
                     WINDOWS_MOUSE_INPUT = True
         except Exception:
             kernel32 = None
     enabled = sys.stdin.isatty() and sys.stdout.isatty()
-    if enabled and os.name != "nt":
+    if enabled:
         sys.stdout.write("\033[?1000h\033[?1006h")
         sys.stdout.flush()
     try:
         yield
     finally:
-        if enabled and os.name != "nt":
+        if enabled:
             sys.stdout.write("\033[?1006l\033[?1000l")
             sys.stdout.flush()
         WINDOWS_MOUSE_INPUT = False
@@ -466,15 +466,70 @@ def read_windows_console_event():
     kernel32.ReadConsoleInputW.argtypes = [ctypes.c_void_p, ctypes.POINTER(InputRecord),
                                            ctypes.c_uint, ctypes.POINTER(ctypes.c_uint)]
     kernel32.ReadConsoleInputW.restype = ctypes.c_int
+    kernel32.PeekConsoleInputW.argtypes = [ctypes.c_void_p, ctypes.POINTER(InputRecord),
+                                           ctypes.c_uint, ctypes.POINTER(ctypes.c_uint)]
+    kernel32.PeekConsoleInputW.restype = ctypes.c_int
+    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    kernel32.WaitForSingleObject.restype = ctypes.c_uint
     handle = kernel32.GetStdHandle(-10)
     key_names = {0x25: "LEFT", 0x26: "UP", 0x27: "RIGHT", 0x28: "DOWN",
                  0x21: "PAGEUP", 0x22: "PAGEDOWN", 0x24: "HOME", 0x23: "END",
                  0x0D: "ENTER", 0x1B: "ESC", 0x08: "BACKSPACE"}
-    while True:
+
+    def peek_record(timeout_ms=0):
+        if timeout_ms and kernel32.WaitForSingleObject(handle, timeout_ms) != 0:
+            return None
         record = InputRecord()
         count = ctypes.c_uint()
-        if not kernel32.ReadConsoleInputW(handle, ctypes.byref(record), 1, ctypes.byref(count)):
-            return ""
+        if not kernel32.PeekConsoleInputW(handle, ctypes.byref(record), 1, ctypes.byref(count)) or not count.value:
+            return None
+        return record
+
+    def take_record():
+        record = InputRecord()
+        count = ctypes.c_uint()
+        if not kernel32.ReadConsoleInputW(handle, ctypes.byref(record), 1, ctypes.byref(count)) or not count.value:
+            return None
+        return record
+
+    def read_csi_after_escape():
+        following = peek_record(60)
+        if following is None or following.event_type != 1 or not following.event.key.key_down or following.event.key.char != "[":
+            return "ESC"
+        take_record()
+        sequence = ""
+        deadline = time.monotonic() + 0.12
+        while time.monotonic() < deadline:
+            following = peek_record(10)
+            if following is None:
+                continue
+            if following.event_type == 2:
+                wheel = following.event.mouse
+                take_record()
+                if wheel.flags & 0x0004:
+                    delta = ctypes.c_short((wheel.buttons >> 16) & 0xffff).value
+                    return "WHEEL_UP" if delta > 0 else "WHEEL_DOWN"
+                continue
+            if following.event_type != 1 or not following.event.key.key_down:
+                take_record()
+                continue
+            char = following.event.key.char
+            if not char or char == "\x00":
+                take_record()
+                continue
+            take_record()
+            sequence += char
+            if 0x40 <= ord(char[-1]) <= 0x7e:
+                return decode_csi(sequence)
+        return "ESC"
+
+    while True:
+        record = take_record()
+        if record is None:
+            kernel32.WaitForSingleObject(handle, 100)
+            continue
+        if record.event_type == 1 and record.event.key.key_down and record.event.key.char == "\x1b":
+            return read_csi_after_escape()
         if record.event_type == 1 and record.event.key.key_down:
             key = record.event.key
             if key.virtual_key == 0x03 or key.char == "\x03":
@@ -485,6 +540,8 @@ def read_windows_console_event():
             if mouse.flags & 0x0004:  # MOUSE_WHEELED
                 delta = ctypes.c_short((mouse.buttons >> 16) & 0xffff).value
                 return "WHEEL_UP" if delta > 0 else "WHEEL_DOWN"
+        if record.event_type == 0:
+            return ""
 
 
 def read_key():
