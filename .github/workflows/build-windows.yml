@@ -1,30 +1,29 @@
-name: Build Windows TUI
+name: Build Windows Monote
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - "desktop/**"
+      - "windows/**"
       - ".github/workflows/build-windows.yml"
 
 permissions:
   contents: read
 
 jobs:
-  build-windows:
+  build-windows-gui:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-dotnet@v4
         with:
-          python-version: "3.13"
-      - name: Build standalone executable
-        run: desktop\build-windows.cmd
-        shell: cmd
+          dotnet-version: 8.0.x
+      - name: Build Windows desktop app
+        run: dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableWindowsTargeting=true --output windows/dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Monote-Windows
-          path: desktop/dist/Monote.exe
+          name: Monote-Windows-GUI
+          path: windows/dist/Monote.exe
           if-no-files-found: error
           retention-days: 30

@@ -6,3 +6,7 @@ desktop/build/
 desktop/.venv/
 desktop/__pycache__/
 desktop/*.spec
+quickshell/__pycache__/
+windows/bin/
+windows/obj/
+windows/dist/
