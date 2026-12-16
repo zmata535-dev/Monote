@@ -4,8 +4,8 @@ Monote has an Android **Monote Server** and Android, Linux, and Windows **Monote
 
 ## Apps
 
-- **Monote Server for Android** (`android/`): create, edit, recolor, delete, and view notes. Turn **Share from this phone** on to run the LAN service. Android keeps it running with a foreground notification; turn sharing off to stop advertising and serving notes.
-- **Monote for Android** (`android-client/`): the same local note editing and viewing, plus server discovery, Push, and Pull. It does not advertise or host a service.
+- **Monote Server for Android** (`android/`): create, edit, recolor, mark a line, jump to the mark, delete, and view notes. The opened-note floating controls include Back, Set marker, Goto mark, Color, and Delete. Turn **Share from this phone** on to run the LAN service. Android keeps it running with a foreground notification; turn sharing off to stop advertising and serving notes.
+- **Monote for Android** (`android-client/`): the same local note editing, line marker, and viewing, plus server discovery, Push, and Pull. It does not advertise or host a service.
 - **Linux and Windows clients** (`desktop/`): the same local note editing, viewing, discovery, Push, and Pull in a console TUI. Notes are stored locally between runs.
 
 Android debug APKs are in `artifacts/Monote-Server.apk` and `artifacts/Monote.apk`. Both projects target Android 7.0+. Rebuild them by opening `android/` and `android-client/` separately in Android Studio and choosing **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
@@ -27,7 +27,7 @@ For Windows, use **Command Prompt (`cmd.exe`)**, not PowerShell. Open `desktop` 
 build-windows.cmd
 ```
 
-This creates `dist\Monote.exe`. To run without building an executable, install Python 3 and run `run-windows.cmd`. Linux can run `python3 monote_client.py` directly. Use the **Up/Down arrow keys** to move through menus and notes, then **Enter** to activate the highlighted item. Pressing a menu number activates it immediately without Enter. The numbered actions are Open note, New note, Discover / connect, Pull, Push, Refresh, and Quit. In an opened note, Up/Down and Page Up/Down scroll the body, Left/Right selects actions, Enter runs the selected action, and action numbers run immediately. **Replace marker** sets the marker at the first visible line; **Go to marker** scrolls back to it. Deletes ask for confirmation in all versions. Note text uses its selected color while the terminal keeps its native background. The same 16 presets are available in both Android apps and desktop clients. In the body editor, paste with **Ctrl+Shift+V** on Linux or **Ctrl+V** in Windows `cmd`; pasted newlines and tabs stay in the note.
+This creates `dist\Monote.exe`. To run without building an executable, install Python 3 and run `run-windows.cmd`. Linux can run `python3 monote_client.py` directly. Use the **Up/Down arrow keys** to move through menus and notes, then **Enter** to activate the highlighted item. Pressing a menu number activates it immediately without Enter. The numbered actions are Open note, New note, Discover / connect, Pull, Push, Refresh, and Quit. In an opened note, **Esc** returns to the list and **q** quits; the mouse wheel, Up/Down, and Page Up/Down scroll the body, while Left/Right selects actions. Action numbers run immediately. **Replace marker** sets the marker at the first visible line; **Goto mark** scrolls back to it, and the marked line is bold. Deletes ask for confirmation in all versions. Note text uses its selected color while the terminal keeps its native background. The same 16 presets are available in both Android apps and desktop clients. In the body editor, paste with **Ctrl+Shift+V** on Linux or **Ctrl+V** in Windows `cmd`; pasted newlines and tabs stay in the note.
 
 ## Sync behavior
 

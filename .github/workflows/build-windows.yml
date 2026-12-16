@@ -1,0 +1,30 @@
+name: Build Windows TUI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build standalone executable
+        run: desktop\build-windows.cmd
+        shell: cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Monote-Windows
+          path: desktop/dist/Monote.exe
+          if-no-files-found: error
+          retention-days: 30

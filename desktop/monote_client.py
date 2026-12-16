@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 DISCOVERY_PORT = 45454
@@ -23,6 +24,13 @@ COLORS = ["#FFF2A8", "#FFD6E7", "#D7F5D0", "#D9E9FF", "#E9DCFF", "#FFE0BD",
 COLOR_NAMES = ["Butter", "Pink", "Green", "Blue", "Lavender", "Peach", "Aqua", "Rose",
                "Lime", "Blush", "Sky", "Lilac", "Amber", "Mint", "Cloud", "Coral"]
 DEVICE = platform.node() or "desktop-client"
+
+
+class QuitRequested(Exception):
+    """Raised by TUI menus when the user presses q to exit immediately."""
+
+
+WINDOWS_MOUSE_INPUT = False
 
 
 def data_path():
@@ -372,8 +380,117 @@ def enable_windows_ansi():
             pass
 
 
+@contextmanager
+def mouse_reporting():
+    """Enable terminal wheel events while a note is open, then restore modes."""
+    global WINDOWS_MOUSE_INPUT
+    input_handle = input_mode = None
+    kernel32 = None
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            kernel32.GetStdHandle.argtypes = [ctypes.c_int]
+            kernel32.GetStdHandle.restype = ctypes.c_void_p
+            kernel32.GetConsoleMode.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint)]
+            kernel32.GetConsoleMode.restype = ctypes.c_int
+            kernel32.SetConsoleMode.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+            kernel32.SetConsoleMode.restype = ctypes.c_int
+            input_handle = kernel32.GetStdHandle(-10)
+            mode = ctypes.c_uint()
+            if kernel32.GetConsoleMode(input_handle, ctypes.byref(mode)):
+                input_mode = mode.value
+                mouse_mode = (input_mode | 0x0010 | 0x0080) & ~0x0040
+                if kernel32.SetConsoleMode(input_handle, mouse_mode):
+                    WINDOWS_MOUSE_INPUT = True
+        except Exception:
+            kernel32 = None
+    enabled = sys.stdin.isatty() and sys.stdout.isatty()
+    if enabled and os.name != "nt":
+        sys.stdout.write("\033[?1000h\033[?1006h")
+        sys.stdout.flush()
+    try:
+        yield
+    finally:
+        if enabled and os.name != "nt":
+            sys.stdout.write("\033[?1006l\033[?1000l")
+            sys.stdout.flush()
+        WINDOWS_MOUSE_INPUT = False
+        if kernel32 is not None and input_mode is not None:
+            try:
+                kernel32.SetConsoleMode(input_handle, input_mode)
+            except Exception:
+                pass
+
+
+def decode_csi(sequence):
+    if sequence.startswith("<"):
+        parts = sequence[1:-1].split(";")
+        if len(parts) == 3:
+            try:
+                button = int(parts[0])
+                if button & 64:
+                    return "WHEEL_UP" if button & 1 == 0 else "WHEEL_DOWN"
+                return "MOUSE"
+            except ValueError:
+                return ""
+    return {"A": "UP", "B": "DOWN", "C": "RIGHT", "D": "LEFT",
+            "5~": "PAGEUP", "6~": "PAGEDOWN", "H": "HOME", "1~": "HOME",
+            "F": "END", "4~": "END"}.get(sequence, "")
+
+
+def read_windows_console_event():
+    import ctypes
+
+    class Coord(ctypes.Structure):
+        _fields_ = [("X", ctypes.c_short), ("Y", ctypes.c_short)]
+
+    class KeyEvent(ctypes.Structure):
+        _fields_ = [("key_down", ctypes.c_int), ("repeat", ctypes.c_ushort),
+                    ("virtual_key", ctypes.c_ushort), ("virtual_scan", ctypes.c_ushort),
+                    ("char", ctypes.c_wchar), ("control", ctypes.c_uint)]
+
+    class MouseEvent(ctypes.Structure):
+        _fields_ = [("position", Coord), ("buttons", ctypes.c_uint),
+                    ("control", ctypes.c_uint), ("flags", ctypes.c_uint)]
+
+    class EventUnion(ctypes.Union):
+        _fields_ = [("key", KeyEvent), ("mouse", MouseEvent), ("raw", ctypes.c_ubyte * 16)]
+
+    class InputRecord(ctypes.Structure):
+        _fields_ = [("event_type", ctypes.c_ushort), ("event", EventUnion)]
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetStdHandle.argtypes = [ctypes.c_int]
+    kernel32.GetStdHandle.restype = ctypes.c_void_p
+    kernel32.ReadConsoleInputW.argtypes = [ctypes.c_void_p, ctypes.POINTER(InputRecord),
+                                           ctypes.c_uint, ctypes.POINTER(ctypes.c_uint)]
+    kernel32.ReadConsoleInputW.restype = ctypes.c_int
+    handle = kernel32.GetStdHandle(-10)
+    key_names = {0x25: "LEFT", 0x26: "UP", 0x27: "RIGHT", 0x28: "DOWN",
+                 0x21: "PAGEUP", 0x22: "PAGEDOWN", 0x24: "HOME", 0x23: "END",
+                 0x0D: "ENTER", 0x1B: "ESC", 0x08: "BACKSPACE"}
+    while True:
+        record = InputRecord()
+        count = ctypes.c_uint()
+        if not kernel32.ReadConsoleInputW(handle, ctypes.byref(record), 1, ctypes.byref(count)):
+            return ""
+        if record.event_type == 1 and record.event.key.key_down:
+            key = record.event.key
+            if key.virtual_key == 0x03 or key.char == "\x03":
+                raise KeyboardInterrupt
+            return key_names.get(key.virtual_key, key.char)
+        if record.event_type == 2:
+            mouse = record.event.mouse
+            if mouse.flags & 0x0004:  # MOUSE_WHEELED
+                delta = ctypes.c_short((mouse.buttons >> 16) & 0xffff).value
+                return "WHEEL_UP" if delta > 0 else "WHEEL_DOWN"
+
+
 def read_key():
     if os.name == "nt":
+        if WINDOWS_MOUSE_INPUT:
+            return read_windows_console_event()
         import msvcrt
         char = msvcrt.getwch()
         if char in ("\x00", "\xe0"):
@@ -382,7 +499,22 @@ def read_key():
         if char in ("\r", "\n"):
             return "ENTER"
         if char == "\x1b":
-            return "ESC"
+            if not msvcrt.kbhit():
+                return "ESC"
+            second = msvcrt.getwch()
+            if second != "[":
+                return "ESC"
+            sequence = ""
+            deadline = time.monotonic() + 0.1
+            while time.monotonic() < deadline:
+                if not msvcrt.kbhit():
+                    time.sleep(0.001)
+                    continue
+                part = msvcrt.getwch()
+                sequence += part
+                if part and 0x40 <= ord(part[-1]) <= 0x7e:
+                    break
+            return decode_csi(sequence)
         if char == "\x03":
             raise KeyboardInterrupt
         return char
@@ -408,9 +540,7 @@ def read_key():
                 sequence.extend(part)
                 if part and 0x40 <= part[0] <= 0x7e:
                     break
-            return {b"A": "UP", b"B": "DOWN", b"C": "RIGHT", b"D": "LEFT",
-                    b"5~": "PAGEUP", b"6~": "PAGEDOWN", b"H": "HOME", b"1~": "HOME",
-                    b"F": "END", b"4~": "END"}.get(bytes(sequence), "")
+            return decode_csi(bytes(sequence).decode("ascii", errors="ignore"))
         if char in (b"\r", b"\n"):
             return "ENTER"
         if char == b"\x03":
@@ -431,6 +561,8 @@ def read_menu(options, redraw=None):
         if redraw:
             redraw(selected)
         key = read_key()
+        if key.lower() == "q":
+            raise QuitRequested
         if key == "UP":
             selected = (selected - 1) % len(options)
         elif key == "DOWN":
@@ -501,6 +633,8 @@ def choose_note(notes, prompt="Choose a note"):
             star = "★ " if note.get("marked", False) or note.get("marker_line") is not None else ""
             print(f"{marker}{index + 1:>2}. {star}" + note_color(preview, note.get("color", COLORS[0])))
         key = read_key()
+        if key.lower() == "q":
+            raise QuitRequested
         if key == "UP":
             selected = (selected - 1) % len(rows)
         elif key == "DOWN":
@@ -521,7 +655,7 @@ def open_note(note, goto_marker=False):
         marker_line = None
     actions = [("1", "Edit"), ("2", "Background"),
                ("3", "Replace marker" if marker_line is not None else "Set marker"),
-               ("4", "Go to marker"), ("5", "Delete"), ("6", "Back")]
+               ("4", "Goto mark"), ("5", "Delete"), ("6", "Back")]
     body = str(note.get("text", ""))
     width = max(24, shutil.get_terminal_size(fallback=(80, 24)).columns - 4)
     body_lines = []
@@ -541,24 +675,33 @@ def open_note(note, goto_marker=False):
         max_offset = max(0, len(body_lines) - viewport)
         offset = min(max(offset, 0), max_offset)
         color = note.get("color", COLORS[0])
-        marker = " ★ MARKED" if note.get("marked", False) else ""
+        marker = " ★ MARKED" if note.get("marked", False) or marker_line is not None else ""
         print("MONOTE NOTE" + marker)
         print("=" * 62)
         visible = body_lines[offset:offset + viewport]
         for row, (line_number, line) in enumerate(visible):
             prefix = "▶ " if line_number == marker_line and (row == 0 or visible[row - 1][0] != line_number) else "  "
-            print(prefix + note_color(line, color))
+            rendered_line = f"\033[1m{line}\033[0m" if line_number == marker_line else line
+            print(prefix + note_color(rendered_line, color))
         if len(body_lines) > viewport:
             print(f"\nLine {body_lines[offset][0] + 1} · view row {offset + 1}–{min(offset + viewport, len(body_lines))} of {len(body_lines)}")
         print("=" * 62)
         print("   ".join((f"[{key} {label}]" if i == selected else f"{key} {label}")
                          for i, (key, label) in enumerate(actions)))
-        print("↑/↓ scroll · PgUp/PgDn page · ←/→ actions · Enter select · number runs · Esc back")
+        print("Wheel/↑/↓ scroll · PgUp/PgDn page · ←/→ actions · Enter select · number runs · Esc back")
         key = read_key()
+        if key.lower() == "q":
+            raise QuitRequested
         if key == "UP":
             offset = max(0, offset - 1)
         elif key == "DOWN":
             offset = min(max_offset, offset + 1)
+        elif key == "WHEEL_UP":
+            offset = max(0, offset - 3)
+        elif key == "WHEEL_DOWN":
+            offset = min(max_offset, offset + 3)
+        elif key == "MOUSE":
+            continue
         elif key == "PAGEUP":
             offset = max(0, offset - viewport)
         elif key == "PAGEDOWN":
@@ -618,7 +761,10 @@ def main():
     DEVICE = f"{platform.node() or 'desktop'}:{settings['device_id']}"
     message = ""
     while True:
-        choice = read_menu(MAIN_MENU, lambda selected: draw(notes, settings, message, selected))
+        try:
+            choice = read_menu(MAIN_MENU, lambda selected: draw(notes, settings, message, selected))
+        except QuitRequested:
+            break
         message = ""
         if choice is None:
             continue
@@ -627,7 +773,8 @@ def main():
                 note = choose_note(notes, "Note number to open: ")
                 goto_marker = False
                 while note:
-                    action, current_line = open_note(note, goto_marker)
+                    with mouse_reporting():
+                        action, current_line = open_note(note, goto_marker)
                     goto_marker = False
                     if action == "1":
                         text = read_note_body("Replace note body (paste to include newlines and tabs): ")
@@ -703,7 +850,7 @@ def main():
                 message = "Choose a menu number from 1 to 7."
         except (RuntimeError, OSError, ValueError) as exc:
             message = str(exc)
-        except (KeyboardInterrupt, EOFError):
+        except (KeyboardInterrupt, EOFError, QuitRequested):
             break
     print("Monote closed.")
 
