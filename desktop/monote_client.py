@@ -149,10 +149,14 @@ def normalize_newlines(text):
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def read_body_windows(prompt):
+def read_body_windows(prompt, initial=""):
     import msvcrt
     print(prompt, end="", flush=True)
-    body = []
+    initial = normalize_newlines(initial)
+    body = [initial] if initial else []
+    if initial:
+        sys.stdout.write(initial)
+        sys.stdout.flush()
     escape = ""
     paste_candidate = ""
     in_paste = False
@@ -214,7 +218,7 @@ def read_body_windows(prompt):
     return normalize_newlines("".join(body))
 
 
-def read_body_posix(prompt):
+def read_body_posix(prompt, initial=""):
     if not sys.stdin.isatty():
         return normalize_newlines(input(prompt))
     import termios
@@ -222,7 +226,8 @@ def read_body_posix(prompt):
 
     fd = sys.stdin.fileno()
     previous = termios.tcgetattr(fd)
-    buffer = bytearray()
+    initial = normalize_newlines(initial)
+    buffer = bytearray(initial.encode("utf-8"))
     escape = bytearray()
     paste_candidate = bytearray()
     in_paste = False
@@ -238,7 +243,7 @@ def read_body_posix(prompt):
         if show:
             echo(data)
 
-    sys.stdout.write("\x1b[?2004h" + prompt)
+    sys.stdout.write("\x1b[?2004h" + prompt + initial)
     sys.stdout.flush()
     try:
         tty.setraw(fd)
@@ -308,10 +313,10 @@ def read_body_posix(prompt):
     return normalize_newlines(buffer.decode("utf-8", errors="replace"))
 
 
-def read_note_body(prompt="Note body (paste to include newlines and tabs): "):
+def read_note_body(prompt="Note body (paste to include newlines and tabs): ", initial=""):
     if os.name == "nt":
-        return read_body_windows(prompt + "Ctrl+V pastes clipboard; Enter saves.")
-    return read_body_posix(prompt + "Ctrl+Shift+V pastes; Enter saves.")
+        return read_body_windows(prompt + "Ctrl+V pastes clipboard; Enter saves.\n", initial)
+    return read_body_posix(prompt + "Ctrl+Shift+V pastes; Enter saves.\n", initial)
 
 
 def discover_host(timeout=3.0):
@@ -834,7 +839,8 @@ def main():
                         action, current_line = open_note(note, goto_marker)
                     goto_marker = False
                     if action == "1":
-                        text = read_note_body("Replace note body (paste to include newlines and tabs): ")
+                        text = read_note_body("Edit note body (current text loaded; paste to include newlines and tabs): ",
+                                              str(note.get("text", "")))
                         if text.strip():
                             note = make_note(text, note.get("color", COLORS[0]), note)
                             notes = merge_notes(notes, [note])
