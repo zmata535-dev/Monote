@@ -12,7 +12,8 @@ omarchy plugin enable zm-monote
 omarchy bar put zm-monote --section right
 ```
 
-Open the panel from the bar or with **Super+Shift+M**. Choose **Discover** to
+Open the panel from the bar or with **Super+Shift+M**; press **Escape** to close
+it. Choose **Discover** to
 find a Monote Server on the LAN, or enter its IP address. Push and Pull apply
 to the selected note. The plugin uses the system `python3` standard library
 helper for UDP discovery and HTTP sync.

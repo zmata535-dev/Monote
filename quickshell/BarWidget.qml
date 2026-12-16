@@ -14,6 +14,10 @@ BarWidget {
     implicitWidth: button.implicitWidth
     implicitHeight: button.implicitHeight
     property bool popupOpen: false
+    property bool noteOpen: false
+    property bool editingNote: false
+    property bool colorPickerOpen: false
+    property string editOriginal: ""
     property var notes: []
     property int selectedIndex: 0
     property string host: ""
@@ -21,7 +25,8 @@ BarWidget {
     property string statusKey: ""
     property string statusArg: ""
     property bool busy: false
-    readonly property var palette: ["#FFF2A8", "#FFD6E7", "#D7F5D0", "#D9E9FF", "#E9DCFF", "#FFE0BD", "#CFFAFE", "#FCE7F3", "#E2F0CB", "#FFE4E1", "#E0F2FE", "#F3E8FF", "#FEF3C7", "#DCFCE7", "#F1F5F9", "#FECACA"]
+    readonly property var palette: ["#3F536B", "#554B68", "#6A4855", "#70533F", "#696139", "#3F6253", "#555B63", "#24272D"]
+    readonly property var paletteNames: ["Blue", "Lavender", "Pink", "Peach", "Yellow", "Mint", "Gray", "Black"]
     readonly property string dataDir: Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")
     readonly property string storagePath: dataDir + "/Monote/notes.json"
     readonly property string settingsPath: dataDir + "/Monote/settings.json"
@@ -46,11 +51,32 @@ BarWidget {
     function currentNote() { return notes.length && selectedIndex >= 0 && selectedIndex < notes.length ? notes[selectedIndex] : null }
     function visibleNotes() { return notes.filter(function(note) { return !note.deleted }) }
     function addNote() {
-        var note = { id: makeId(), text: "", color: palette[4], deleted: false, updated_at: Date.now(), updated_by: "quickshell:" + Quickshell.env("HOSTNAME") }
+        var note = { id: makeId(), text: "", color: palette[1], deleted: false, updated_at: Date.now(), updated_by: "quickshell:" + Quickshell.env("HOSTNAME") }
         notes = [note].concat(notes)
         selectedIndex = 0
+        noteOpen = true
+        editingNote = true
+        colorPickerOpen = false
         saveNotes()
         setStatus("status.created")
+    }
+    function openNoteAt(index) {
+        selectedIndex = index
+        noteOpen = true
+        editingNote = false
+        colorPickerOpen = false
+    }
+    function backToNotes() {
+        if (editingNote) saveNotes()
+        editingNote = false
+        noteOpen = false
+        editOriginal = ""
+        colorPickerOpen = false
+    }
+    function saveEdit() {
+        if (editingNote) updateCurrentText(editor.text)
+        editingNote = false
+        saveNotes()
     }
     function makeId() {
         return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
@@ -75,6 +101,7 @@ BarWidget {
         note.updated_by = "quickshell"
         notes = notes.slice()
         saveNotes()
+        colorPickerOpen = false
     }
     function deleteCurrent() {
         if (!notes.length) return
@@ -82,6 +109,9 @@ BarWidget {
         selectedIndex = Math.max(0, Math.min(selectedIndex, notes.length - 1))
         notes = notes.slice()
         saveNotes()
+        noteOpen = false
+        editingNote = false
+        colorPickerOpen = false
         setStatus("status.deleted_local")
     }
     function invokeSync(mode) {
@@ -122,6 +152,8 @@ BarWidget {
             } else if (canonical.deleted) {
                 notes = notes.filter(function(item) { return item.id !== result.id })
                 selectedIndex = Math.max(0, Math.min(selectedIndex, notes.length - 1))
+                noteOpen = false
+                editingNote = false
                 saveNotes()
                 setStatus("status.deleted_server")
             } else {
@@ -136,6 +168,8 @@ BarWidget {
             else if (found.deleted) {
                 notes = notes.filter(function(item) { return item.id !== found.id })
                 selectedIndex = Math.max(0, Math.min(selectedIndex, notes.length - 1))
+                noteOpen = false
+                editingNote = false
                 saveNotes()
                 setStatus("status.deleted_server")
             } else {
@@ -146,7 +180,13 @@ BarWidget {
             }
         }
     }
-    function close() { popupOpen = false }
+    function close() {
+        if (editingNote) saveNotes()
+        editingNote = false
+        noteOpen = false
+        popupOpen = false
+        colorPickerOpen = false
+    }
 
     IpcHandler {
         target: "zm-monote"
@@ -155,6 +195,13 @@ BarWidget {
             root.popupOpen = !root.popupOpen
             return root.popupOpen ? "open" : "closed"
         }
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.ApplicationShortcut
+        enabled: root.popupOpen
+        onActivated: root.close()
     }
 
     FileView {
@@ -195,7 +242,7 @@ BarWidget {
                     root.status = result && result.error ? result.error : strings.t("status.data_failed")
                     return
                 }
-            root.notes = Array.isArray(result.notes) ? result.notes.filter(function(note) { return note && !note.deleted }) : []
+                root.notes = Array.isArray(result.notes) ? result.notes.filter(function(note) { return note && !note.deleted }) : []
                 root.host = result.settings && typeof result.settings.ip === "string" ? result.settings.ip : ""
                 if (root.notes.length) root.selectedIndex = 0
             }
@@ -222,7 +269,7 @@ BarWidget {
         id: button
         anchors.fill: parent
         bar: root.bar
-        text: "󰈙"
+        text: "󰺿"
         tooltipText: "Monote"
         active: root.popupOpen
         onPressed: function(mouseButton) {
@@ -236,18 +283,28 @@ BarWidget {
         bar: root.bar
         owner: root
         open: root.popupOpen
+        triggerMode: "hover"
         contentWidth: popup.fittedContentWidth(Style.space(430))
         contentHeight: popup.fittedContentHeight(content.implicitHeight)
 
         Column {
             id: content
             width: parent.width
-            spacing: Style.space(8)
+            spacing: Style.space(10)
 
             RowLayout {
                 width: parent.width
+                spacing: Style.space(4)
                 Text {
-                    Layout.fillWidth: true
+                    visible: !root.noteOpen
+                    text: "󰺿"
+                    color: Commons.Color.accent
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.title
+                    Layout.alignment: Qt.AlignVCenter
+                }
+                Text {
+                    visible: !root.noteOpen
                     textFormat: Text.PlainText
                     text: strings.t("title")
                     color: Commons.Color.popups.text
@@ -255,96 +312,189 @@ BarWidget {
                     font.pixelSize: Style.font.subtitle
                     font.bold: true
                 }
-                Button {
-                    text: "+"
-                    ToolTip.text: strings.t("add_note")
-                    onClicked: root.addNote()
-                }
-            }
-
-            RowLayout {
-                width: parent.width
                 TextField {
                     id: hostInput
+                    visible: !root.noteOpen
                     Layout.fillWidth: true
-                    placeholderText: strings.t("server.placeholder")
+                    Layout.minimumWidth: Style.space(80)
+                    Layout.preferredWidth: Style.space(100)
+                    placeholderText: strings.t("server.short_placeholder")
                     text: root.host
                     onTextEdited: root.host = text
                     onEditingFinished: root.saveSettings()
                 }
-                Button { text: strings.t("discover"); enabled: !root.busy; onClicked: root.invokeSync("discover") }
+                Button {
+                    visible: !root.noteOpen
+                    Layout.preferredWidth: Style.space(34)
+                    Layout.preferredHeight: Style.space(36)
+                    fontSize: Style.font.title * 1.7
+                    text: "⌕"
+                    ToolTip.text: strings.t("discover")
+                    enabled: !root.busy
+                    onClicked: root.invokeSync("discover")
+                }
+                Button {
+                    Layout.preferredWidth: Style.space(34)
+                    Layout.preferredHeight: Style.space(36)
+                    fontSize: Style.font.title * 1.7
+                    text: "+"
+                    visible: !root.noteOpen
+                    ToolTip.text: strings.t("add_note")
+                    onClicked: root.addNote()
+                }
+                Button {
+                    visible: !root.noteOpen
+                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                    Layout.preferredWidth: Style.space(34)
+                    Layout.preferredHeight: Style.space(36)
+                    fontSize: Style.font.title * 1.7
+                    text: "×"
+                    ToolTip.text: strings.t("close")
+                    onClicked: root.close()
+                }
             }
 
-            ListView {
-                id: notesList
+            Item {
+                id: notesListFrame
                 width: parent.width
-                height: Math.min(contentHeight, Style.space(154))
-                visible: root.visibleNotes().length > 0
+                height: Math.min(Math.max(notesList.contentHeight, Style.space(2)), Style.space(500))
+                visible: !root.noteOpen && root.visibleNotes().length > 0
                 clip: true
-                model: root.visibleNotes()
-                spacing: Style.space(4)
-                delegate: Rectangle {
-                    required property var modelData
-                    required property int index
-                    width: notesList.width
-                    height: Style.space(36)
-                    radius: Style.spacing.labelGap
-                    color: modelData.color || root.palette[4]
-                    border.width: root.selectedIndex === index ? 2 : 0
-                    border.color: Commons.Color.accent
-                    Text {
-                        anchors.fill: parent
-                        anchors.leftMargin: Style.space(10)
-                        anchors.rightMargin: Style.space(8)
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                        text: String(modelData.text || "").split("\n")[0] || strings.t("new_note")
-                        color: "#292929"
-                    }
-                    MouseArea { anchors.fill: parent; onClicked: root.selectedIndex = index }
-                }
-            }
-
-            TextArea {
-                id: editor
-                width: parent.width
-                height: Style.space(166)
-                visible: !!root.currentNote()
-                wrapMode: TextEdit.Wrap
-                placeholderText: strings.t("editor.placeholder")
-                text: root.currentNote() ? String(root.currentNote().text || "") : ""
-                onTextChanged: if (activeFocus) root.updateCurrentText(text)
-                background: Rectangle {
-                    radius: Style.spacing.labelGap
-                    color: root.currentNote() ? (root.currentNote().color || root.palette[4]) : root.palette[4]
-                }
-            }
-
-            Flow {
-                width: parent.width
-                spacing: Style.space(4)
-                Repeater {
-                    model: root.palette
+                ListView {
+                    id: notesList
+                    anchors.fill: parent
+                    clip: true
+                    model: root.visibleNotes()
+                    spacing: Style.space(4)
                     delegate: Rectangle {
-                        required property string modelData
-                        width: Style.space(18)
-                        height: Style.space(18)
+                        required property var modelData
+                        required property int index
+                        width: notesList.width
+                        height: Style.space(70)
                         radius: Style.spacing.labelGap
-                        color: modelData
-                        border.width: root.currentNote() && root.currentNote().color === modelData ? 2 : 1
-                        border.color: Commons.Color.popups.text
-                        MouseArea { anchors.fill: parent; onClicked: root.setCurrentColor(modelData) }
+                        color: modelData.color || root.palette[1]
+                        border.width: root.selectedIndex === index ? 2 : 0
+                        border.color: Commons.Color.accent
+                        Column {
+                            anchors.fill: parent
+                            anchors.leftMargin: Style.space(12)
+                            anchors.rightMargin: Style.space(10)
+                            anchors.topMargin: Style.space(10)
+                            anchors.bottomMargin: Style.space(9)
+                            spacing: Style.space(3)
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: String(modelData.text || "").split("\n")[0] || strings.t("new_note")
+                                color: "#F1F3F7"
+                                font.family: Style.font.family
+                                font.pixelSize: Style.font.body
+                                font.bold: true
+                            }
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: String(modelData.text || "").split("\n").slice(1).join(" ").trim() || strings.t("open_note_hint")
+                                color: "#C4CBD6"
+                                font.family: Style.font.family
+                                font.pixelSize: Style.font.caption
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.openNoteAt(index)
+                        }
                     }
                 }
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: Style.space(20)
+                    z: 2
+                    visible: notesList.contentHeight > notesList.height + 1 && notesList.contentY > 1
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Commons.Color.popups.background }
+                        GradientStop { position: 1.0; color: "transparent" }
+                    }
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: Style.space(20)
+                    z: 2
+                    visible: notesList.contentHeight > notesList.height + 1 && notesList.contentY + notesList.height < notesList.contentHeight - 1
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 1.0; color: Commons.Color.popups.background }
+                    }
+                }
+            }
+
+            Text {
+                width: parent.width
+                visible: !root.noteOpen && root.visibleNotes().length === 0
+                textFormat: Text.PlainText
+                text: strings.t("empty_notes")
+                color: Commons.Color.popups.text
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                wrapMode: Text.Wrap
             }
 
             RowLayout {
                 width: parent.width
-                Button { text: strings.t("push"); enabled: !root.busy && !!root.currentNote(); onClicked: root.invokeSync("push") }
-                Button { text: strings.t("pull"); enabled: !root.busy && !!root.currentNote(); onClicked: root.invokeSync("pull") }
+                visible: root.noteOpen
+                spacing: Style.space(2)
                 Button {
-                    text: strings.t("mark_line")
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Style.space(40)
+                    Layout.preferredHeight: Style.space(44)
+                    fontSize: Style.font.title * 1.7
+                    text: "‹"
+                    ToolTip.text: strings.t("back")
+                    onClicked: root.backToNotes()
+                }
+                Button {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Style.space(40)
+                    Layout.preferredHeight: Style.space(44)
+                    fontSize: Style.font.title * 1.7
+                    text: root.editingNote ? "✓" : "✎"
+                    ToolTip.text: root.editingNote ? strings.t("save") : strings.t("edit")
+                    enabled: !!root.currentNote()
+                    onClicked: {
+                        if (root.editingNote) root.saveEdit()
+                        else { root.editOriginal = root.currentNote() ? String(root.currentNote().text || "") : ""; root.editingNote = true; editor.forceActiveFocus() }
+                    }
+                }
+                Button {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Style.space(40)
+                    Layout.preferredHeight: Style.space(44)
+                    fontSize: Style.font.title * 1.7
+                    text: "×"
+                    ToolTip.text: strings.t("cancel")
+                    visible: root.editingNote
+                    onClicked: {
+                        root.updateCurrentText(root.editOriginal)
+                        root.editingNote = false
+                        root.saveNotes()
+                    }
+                }
+                Button { Layout.fillWidth: true; Layout.minimumWidth: Style.space(40); Layout.preferredHeight: Style.space(44); fontSize: Style.font.title * 1.7; text: "⬆"; ToolTip.text: strings.t("push"); enabled: !root.busy && !!root.currentNote(); onClicked: root.invokeSync("push") }
+                Button { Layout.fillWidth: true; Layout.minimumWidth: Style.space(40); Layout.preferredHeight: Style.space(44); fontSize: Style.font.title * 1.7; text: "⬇"; ToolTip.text: strings.t("pull"); enabled: !root.busy && !!root.currentNote(); onClicked: root.invokeSync("pull") }
+                Button {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Style.space(40)
+                    Layout.preferredHeight: Style.space(44)
+                    fontSize: Style.font.title * 1.7
+                    text: "⚑"
+                    ToolTip.text: strings.t("mark_line")
                     enabled: !!root.currentNote()
                     onClicked: {
                         var note = root.currentNote()
@@ -357,34 +507,177 @@ BarWidget {
                     }
                 }
                 Button {
-                    text: strings.t("goto_mark")
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Style.space(40)
+                    Layout.preferredHeight: Style.space(44)
+                    fontSize: Style.font.title * 1.7
+                    text: "↧"
+                    ToolTip.text: strings.t("goto_mark")
                     enabled: !!root.currentNote() && root.currentNote().marker_line !== undefined && root.currentNote().marker_line !== null
                     onClicked: {
                         var line = Number(root.currentNote().marker_line)
                         var start = 0
                         for (var i = 0; i < line; i++) {
-                            start = editor.text.indexOf("\n", start)
-                            if (start < 0) break
-                            start++
+                            var newline = editor.text.indexOf("\n", start)
+                            if (newline < 0) { start = editor.text.length; break }
+                            start = newline + 1
                         }
                         editor.forceActiveFocus()
-                        editor.cursorPosition = Math.max(0, start)
+                        editor.cursorPosition = Math.max(0, Math.min(start, editor.text.length))
+                        Qt.callLater(function() { editorFlickable.ensureVisible(editor.cursorRectangle) })
                     }
                 }
-                Button { text: strings.t("delete"); enabled: !!root.currentNote(); onClicked: root.deleteCurrent() }
+                Button { Layout.fillWidth: true; Layout.minimumWidth: Style.space(40); Layout.preferredHeight: Style.space(44); fontSize: Style.font.title * 1.7; text: "\u{F03D8}"; ToolTip.text: strings.t("color"); onClicked: root.colorPickerOpen = !root.colorPickerOpen }
+                Button { Layout.fillWidth: true; Layout.minimumWidth: Style.space(40); Layout.preferredHeight: Style.space(44); fontSize: Style.font.title * 1.7; text: "⌫"; ToolTip.text: strings.t("delete"); enabled: !!root.currentNote(); onClicked: root.deleteCurrent() }
+                Button {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Style.space(40)
+                    Layout.preferredHeight: Style.space(44)
+                    fontSize: Style.font.title * 1.7
+                    text: "×"
+                    ToolTip.text: strings.t("close")
+                    onClicked: root.close()
+                }
             }
 
-            Text {
+
+            Rectangle {
+                width: parent.width
+                visible: root.noteOpen && root.colorPickerOpen
+                radius: Style.spacing.labelGap
+                color: Commons.Color.popups.background
+                border.width: 1
+                border.color: Commons.Color.popups.border
+                height: colorPickerColumn.implicitHeight + Style.space(16)
+                Column {
+                    id: colorPickerColumn
+                    anchors.fill: parent
+                    anchors.margins: Style.space(8)
+                    spacing: Style.space(6)
+                    Text {
+                        text: strings.t("color_presets")
+                        color: Commons.Color.popups.text
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
+                        font.bold: true
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: Style.space(6)
+                        Repeater {
+                            model: root.palette
+                            delegate: Rectangle {
+                                required property string modelData
+                                required property int index
+                                width: Style.space(26)
+                                height: Style.space(26)
+                                radius: Style.spacing.labelGap
+                                color: modelData
+                                border.width: root.currentNote() && root.currentNote().color === modelData ? 3 : 1
+                                border.color: root.currentNote() && root.currentNote().color === modelData ? Commons.Color.accent : Commons.Color.popups.border
+                                ToolTip.text: root.paletteNames[index]
+                                Accessible.name: root.paletteNames[index]
+                                MouseArea { anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.setCurrentColor(modelData) }
+                            }
+                        }
+                    }
+                }
+            }
+
+
+            Item {
+                id: editorFrame
+                width: parent.width
+                height: Style.space(500)
+                visible: root.noteOpen && !!root.currentNote()
+                clip: true
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Style.spacing.labelGap
+                    color: root.currentNote() ? (root.currentNote().color || root.palette[1]) : root.palette[1]
+                }
+                Flickable {
+                    id: editorFlickable
+                    anchors.fill: parent
+                    anchors.margins: Style.space(10)
+                    clip: true
+                    contentWidth: width
+                    contentHeight: Math.max(height, editor.contentHeight)
+                    flickableDirection: Flickable.VerticalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                    function ensureVisible(rect) {
+                        if (contentY >= rect.y) contentY = rect.y
+                        else if (contentY + height <= rect.y + rect.height)
+                            contentY = rect.y + rect.height - height
+                    }
+                    TextArea.flickable: TextArea {
+                        id: editor
+                        readOnly: !root.editingNote
+                        wrapMode: TextEdit.Wrap
+                        placeholderText: strings.t("editor.placeholder")
+                        text: root.currentNote() ? String(root.currentNote().text || "") : ""
+                        color: "#D3D3D3"
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.body
+                        leftPadding: Style.space(12)
+                        rightPadding: Style.space(12)
+                        topPadding: Style.space(10)
+                        bottomPadding: Style.space(10)
+                        background: null
+                        onCursorRectangleChanged: editorFlickable.ensureVisible(cursorRectangle)
+                        onTextChanged: if (activeFocus && root.editingNote) root.updateCurrentText(text)
+                    }
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: Style.space(18)
+                    z: 2
+                    visible: editorFlickable.contentHeight > editorFlickable.height + 1 && editorFlickable.contentY + editorFlickable.height < editorFlickable.contentHeight - 1
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 1.0; color: root.currentNote() ? root.currentNote().color : root.palette[1] }
+                    }
+                }
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: Style.space(18)
+                    z: 2
+                    visible: editorFlickable.contentHeight > editorFlickable.height + 1 && editorFlickable.contentY > 1
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: root.currentNote() ? root.currentNote().color : root.palette[1] }
+                        GradientStop { position: 1.0; color: "transparent" }
+                    }
+                }
+            }
+
+
+
+            Rectangle {
                 width: parent.width
                 visible: root.status.length > 0 || root.statusKey.length > 0
-                textFormat: Text.PlainText
-                text: root.statusKey
-                      ? (root.statusArg.length ? strings.t(root.statusKey).arg(root.statusArg) : strings.t(root.statusKey))
-                      : root.status
-                color: Commons.Color.popups.text
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-                wrapMode: Text.Wrap
+                radius: Style.spacing.labelGap
+                color: Commons.Color.menu.selectedBackground
+                height: statusText.implicitHeight + Style.space(12)
+                border.width: 1
+                border.color: Commons.Color.popups.border
+                Text {
+                    id: statusText
+                    anchors.fill: parent
+                    anchors.margins: Style.space(6)
+                    textFormat: Text.PlainText
+                    text: root.statusKey
+                          ? (root.statusArg.length ? strings.t(root.statusKey).arg(root.statusArg) : strings.t(root.statusKey))
+                          : root.status
+                    color: Commons.Color.popups.text
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                    wrapMode: Text.Wrap
+                }
             }
         }
     }

@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -23,14 +24,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private const int DwmCaptionColor = 35;
     private const int DwmTextColor = 36;
     private static readonly string[] Colors = [
-        "#FFF2A8", "#FFD6E7", "#D7F5D0", "#D9E9FF", "#E9DCFF", "#FFE0BD",
-        "#CFFAFE", "#FCE7F3", "#E2F0CB", "#FFE4E1", "#E0F2FE", "#F3E8FF",
-        "#FEF3C7", "#DCFCE7", "#F1F5F9", "#FECACA"
+        "#3F536B", "#554B68", "#6A4855", "#70533F", "#696139", "#3F6253", "#555B63", "#24272D"
     ];
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(7) };
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private readonly string _folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Monote");
     private bool _loadingEditor;
+    private bool _editing;
     private string _host = "";
     private int _port = DefaultHttpPort;
 
@@ -44,7 +44,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         LoadLocal();
         HostBox.Text = _host;
         BuildPalette();
-        if (Notes.Count > 0) NotesList.SelectedIndex = 0;
         UpdateConnectionLabel();
     }
 
@@ -107,22 +106,29 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void NotesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var note = SelectedNote;
+        if (note is null) return;
+        _editing = false;
         _loadingEditor = true;
-        Editor.Text = note?.Text ?? "";
-        Editor.IsEnabled = note is not null;
-        NoteHeading.Text = note is null ? "Select a note" : (note.Preview.Length > 42 ? note.Preview[..42] + "…" : note.Preview);
-        Editor.Background = note is null ? (Brush)FindResource("Surface") : BrushFor(note.Color);
+        Editor.Text = note.Text;
+        Editor.IsEnabled = true;
+        Editor.Background = BrushFor(note.Color);
         _loadingEditor = false;
-        ApplyDwmCaption(note?.Color ?? "#343743");
+        ApplyDwmCaption(note.Color);
+        ListPage.Visibility = Visibility.Collapsed;
+        DetailPage.Visibility = Visibility.Visible;
+        EditButton.Content = "✎";
+        EditButton.ToolTip = "Edit note";
+        AutomationProperties.SetName(EditButton, "Edit note");
+        Editor.IsReadOnly = true;
+        WindowTitle.Text = "Monote";
     }
 
     private void Editor_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_loadingEditor || SelectedNote is not { } note) return;
+        if (_loadingEditor || !_editing || SelectedNote is not { } note) return;
         note.Text = Editor.Text;
         note.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         note.UpdatedBy = Environment.MachineName + ":windows";
-        NoteHeading.Text = note.Preview.Length > 42 ? note.Preview[..42] + "…" : note.Preview;
         SaveLocal();
     }
 
@@ -140,10 +146,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void Add_Click(object sender, RoutedEventArgs e)
     {
-        var note = new Note { Id = Guid.NewGuid().ToString(), Text = "", Color = Colors[4],
+        var note = new Note { Id = Guid.NewGuid().ToString(), Text = "", Color = Colors[1],
             UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), UpdatedBy = Environment.MachineName + ":windows" };
         Notes.Insert(0, note);
         NotesList.SelectedItem = note;
+        _editing = true;
+        Editor.IsReadOnly = false;
+        EditButton.Content = "✓";
+        EditButton.ToolTip = "Save note";
+        AutomationProperties.SetName(EditButton, "Save note");
         Editor.Focus();
         SaveLocal();
         SetStatus("New note created locally.");
@@ -153,7 +164,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (SelectedNote is not { } note) return;
         Notes.Remove(note);
-        NotesList.SelectedIndex = Notes.Count == 0 ? -1 : Math.Clamp(NotesList.SelectedIndex, 0, Notes.Count - 1);
+        NotesList.SelectedIndex = -1;
+        DetailPage.Visibility = Visibility.Collapsed;
+        ListPage.Visibility = Visibility.Visible;
+        WindowTitle.Text = "Monote";
         SaveLocal();
         SetStatus("Note removed from this device.");
     }
@@ -164,6 +178,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         note.Color = color;
         Editor.Background = BrushFor(color);
         ApplyDwmCaption(color);
+        TitleBar.Background = BrushFor(color);
         NotesList.Items.Refresh();
         SaveLocal();
     }
@@ -290,7 +305,33 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         Editor.ScrollToLine(Math.Max(0, line));
     }
 
-    private void Window_SourceInitialized(object? sender, EventArgs e) => ApplyDwmCaption(SelectedNote?.Color ?? "#343743");
+    private void Edit_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedNote is null) return;
+        _editing = !_editing;
+        Editor.IsReadOnly = !_editing;
+        EditButton.Content = _editing ? "✓" : "✎";
+        EditButton.ToolTip = _editing ? "Save note" : "Edit note";
+        AutomationProperties.SetName(EditButton, EditButton.ToolTip?.ToString() ?? "Edit note");
+        if (_editing) Editor.Focus();
+        else SaveLocal();
+    }
+
+    private void Back_Click(object sender, RoutedEventArgs e)
+    {
+        _editing = false;
+        Editor.IsReadOnly = true;
+        NotesList.SelectedIndex = -1;
+        DetailPage.Visibility = Visibility.Collapsed;
+        ListPage.Visibility = Visibility.Visible;
+        WindowTitle.Text = "Monote";
+        ApplyDwmCaption("#343743");
+        TitleBar.Background = BrushFor("#343743");
+    }
+
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void Window_SourceInitialized(object? sender, EventArgs e) => ApplyDwmCaption("#343743");
 
     private void ApplyDwmCaption(string hex)
     {
@@ -304,6 +345,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             var textRef = luminance < 145 ? 0x00FFFFFF : 0x00000000;
             _ = DwmSetWindowAttribute(handle, DwmCaptionColor, ref colorRef, sizeof(int));
             _ = DwmSetWindowAttribute(handle, DwmTextColor, ref textRef, sizeof(int));
+            TitleBar.Background = BrushFor(hex);
+            var titleText = new SolidColorBrush(luminance < 145 ? System.Windows.Media.Colors.White : System.Windows.Media.Colors.Black);
+            WindowTitle.Foreground = titleText;
+            TitleCloseButton.Foreground = titleText;
+            Editor.Foreground = titleText;
+            Editor.CaretBrush = titleText;
         }
         catch { /* Older Windows versions ignore caption-color attributes. */ }
     }
@@ -317,12 +364,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 public sealed class Note : INotifyPropertyChanged
 {
     private string _text = "";
-    private string _color = "#E9DCFF";
+    private string _color = "#554B68";
     private long _updatedAt;
     public event PropertyChangedEventHandler? PropertyChanged;
     [JsonPropertyName("id")] public string Id { get; set; } = Guid.NewGuid().ToString();
     [JsonPropertyName("text")] public string Text { get => _text; set { _text = value ?? ""; Changed(); Changed(nameof(Preview)); } }
-    [JsonPropertyName("color")] public string Color { get => _color; set { _color = value ?? "#E9DCFF"; Changed(); } }
+    [JsonPropertyName("color")] public string Color { get => _color; set { _color = value ?? "#554B68"; Changed(); } }
     [JsonPropertyName("deleted")] public bool Deleted { get; set; }
     [JsonPropertyName("updated_at")] public long UpdatedAt { get => _updatedAt; set { _updatedAt = value; Changed(); Changed(nameof(UpdatedLabel)); } }
     [JsonPropertyName("updated_by")] public string UpdatedBy { get; set; } = "";
@@ -337,7 +384,7 @@ public sealed class NoteColorConverter : System.Windows.Data.IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
     {
-        try { return (Brush)new BrushConverter().ConvertFromString(value?.ToString() ?? "#E9DCFF")!; }
+        try { return (Brush)new BrushConverter().ConvertFromString(value?.ToString() ?? "#554B68")!; }
         catch { return Brushes.White; }
     }
     public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();

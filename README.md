@@ -26,7 +26,7 @@ omarchy plugin enable zm-monote
 omarchy bar put zm-monote --section right
 ```
 
-Click the bar icon or bind **Super+Shift+M** to `omarchy-shell zm-monote toggle` to open notes. Select a note to edit it, use the color swatches and marker controls, and set the server IP or choose **Discover**. Push and Pull operate on the selected note. The plugin runs `python3 quickshell/sync_helper.py` for LAN discovery and sync.
+Click the bar icon or bind **Super+Shift+M** to `omarchy-shell zm-monote toggle` to open notes; press **Escape** to close it. Select a note to edit it, use the color swatches and marker controls, and set the server IP or choose **Discover**. Push and Pull operate on the selected note. The plugin runs `python3 quickshell/sync_helper.py` for LAN discovery and sync.
 
 ## Windows desktop app
 

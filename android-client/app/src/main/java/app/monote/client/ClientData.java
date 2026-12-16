@@ -3,8 +3,8 @@ package app.monote.client;
 import android.content.Context;import android.provider.Settings;import org.json.*;import java.util.*;
 
 final class ClientData {
-    static final String[] COLORS={"#FFF2A8","#FFD6E7","#D7F5D0","#D9E9FF","#E9DCFF","#FFE0BD","#CFFAFE","#FCE7F3","#E2F0CB","#FFE4E1","#E0F2FE","#F3E8FF","#FEF3C7","#DCFCE7","#F1F5F9","#FECACA"};
-    static final String[] COLOR_NAMES={"Butter","Pink","Green","Blue","Lavender","Peach","Aqua","Rose","Lime","Blush","Sky","Lilac","Amber","Mint","Cloud","Coral"};
+    static final String[] COLORS={"#3F536B","#554B68","#6A4855","#70533F","#696139","#3F6253","#555B63","#24272D"};
+    static final String[] COLOR_NAMES={"Blue","Lavender","Pink","Peach","Yellow","Mint","Gray","Black"};
     static JSONArray load(Context c){try{return new JSONArray(c.getSharedPreferences("monote_client",0).getString("notes","[]"));}catch(Exception e){return new JSONArray();}}
     static void save(Context c,JSONArray n){c.getSharedPreferences("monote_client",0).edit().putString("notes",n.toString()).apply();}
     static synchronized JSONArray mergeSaved(Context c,JSONArray incoming){JSONArray merged=merge(load(c),incoming);save(c,merged);return merged;}

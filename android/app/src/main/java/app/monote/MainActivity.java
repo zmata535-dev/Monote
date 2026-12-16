@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
     private SwipeRefreshLayout swipe;
     private ScrollView pageScroll;
     private JSONArray notes;
-    private int nextColor;
+    private int nextColor=1;
     private String openNoteId;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final Runnable addressRefresh=new Runnable(){public void run(){if(share!=null&&share.isChecked()){showShareAddress();ui.postDelayed(this,2500);}}};
@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
         boolean active=getPreferences(0).getBoolean("share",false);share.setChecked(active);if(active)startShare();
         share.setOnCheckedChangeListener((v,on)->{getPreferences(0).edit().putBoolean("share",on).apply();if(on)startShare();else stopShare();});
 
-        add=new Button(this);add.setText("+  New note");add.setAllCaps(false);add.setOnClickListener(v->edit(null));
+        add=new Button(this);add.setText("+");add.setContentDescription("Add note");add.setAllCaps(false);add.setOnClickListener(v->edit(null));
         LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.setMargins(0,dp(16),0,dp(12));root.addView(add,ap);
         list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);root.addView(list);
 
@@ -101,32 +101,32 @@ public class MainActivity extends Activity {
         if(visible.length()==0){TextView empty=label("No notes yet. Add a note to get started.",15);empty.setGravity(Gravity.CENTER);empty.setPadding(0,dp(36),0,dp(36));list.addView(empty);return;}
         for(int i=0;i<visible.length();i++){
             JSONObject note=visible.optJSONObject(i);if(note==null)continue;
-            String id=note.optString("id"),color=note.optString("color",NoteData.COLORS[0]);
+            String id=note.optString("id"),color=note.optString("color",NoteData.COLORS[1]);
             LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(16),dp(15),dp(16),dp(15));
             try{card.setBackground(rounded(Color.parseColor(color),18));}catch(Exception ex){card.setBackground(rounded(Color.LTGRAY,18));}
             LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(0,0,0,dp(10));list.addView(card,cp);
             String body=note.optString("text");String preview=body.split("\n",2)[0];if(body.contains("\n"))preview+=" …";
-            TextView content=label(preview,16);content.setOnClickListener(v->{openNoteId=id;render();pageScroll.post(()->pageScroll.scrollTo(0,0));});card.addView(content,new LinearLayout.LayoutParams(0,-2,1));
-            if(note.optBoolean("marked",false)){TextView marker=label("★",21);marker.setTextColor(Color.rgb(103,80,164));marker.setContentDescription("Marked note");card.addView(marker);}
+            TextView content=label(preview,16);content.setTextColor(Color.WHITE);content.setOnClickListener(v->{openNoteId=id;render();pageScroll.post(()->pageScroll.scrollTo(0,0));});card.addView(content,new LinearLayout.LayoutParams(0,-2,1));
+            if(note.optBoolean("marked",false)){TextView marker=label("★",21);marker.setTextColor(Color.rgb(255,220,120));marker.setContentDescription("Marked note");card.addView(marker);}
         }
     }
 
     private void renderDetail(JSONObject note){
         LinearLayout paper=new LinearLayout(this);paper.setOrientation(LinearLayout.VERTICAL);paper.setPadding(dp(20),dp(22),dp(20),dp(22));
-        try{paper.setBackground(rounded(Color.parseColor(note.optString("color",NoteData.COLORS[0])),22));}catch(Exception ex){paper.setBackground(rounded(Color.LTGRAY,22));}
+        try{paper.setBackground(rounded(Color.parseColor(note.optString("color",NoteData.COLORS[1])),22));}catch(Exception ex){paper.setBackground(rounded(Color.LTGRAY,22));}
         LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.setMargins(0,dp(14),0,dp(14));list.addView(paper,pp);
-        detailBody=label(note.optString("text"),21);detailBody.setTextIsSelectable(true);detailBody.setGravity(Gravity.TOP|Gravity.START);detailBody.setText(markedBody(note));paper.addView(detailBody);
-        Button editButton=new Button(this);editButton.setText("Edit note");editButton.setAllCaps(false);String id=note.optString("id");editButton.setOnClickListener(v->edit(id));list.addView(editButton);
+        detailBody=label(note.optString("text"),21);detailBody.setTextColor(Color.WHITE);detailBody.setTextIsSelectable(true);detailBody.setGravity(Gravity.TOP|Gravity.START);detailBody.setText(markedBody(note));paper.addView(detailBody);
+        Button editButton=new Button(this);editButton.setText("✎ Edit");editButton.setContentDescription("Edit note");editButton.setAllCaps(false);String id=note.optString("id");editButton.setOnClickListener(v->edit(id));list.addView(editButton);
         actionDock.removeAllViews();actionDock.addView(floatingButton("‹","Back to all notes",()->{openNoteId=null;render();}));
         actionDock.addView(floatingButton("⚑","Replace marker at current line",()->setMarker(id)));
         actionDock.addView(floatingButton("↧","Goto mark",()->goToMarker(id)));
         actionDock.addView(floatingButton("●","Choose note color",()->chooseColor(id)));
-        actionDock.addView(floatingButton("×","Delete note",()->remove(id)));
+        actionDock.addView(floatingButton("⌫","Delete note",()->remove(id)));
     }
 
     private CharSequence markedBody(JSONObject note){String text=note.optString("text");if(!note.has("marker_line"))return text;int target=note.optInt("marker_line",-1),start=0;for(int i=0;i<target&&start<text.length();i++){int newline=text.indexOf('\n',start);if(newline<0)return text;start=newline+1;}int end=text.indexOf('\n',start);if(end<0)end=text.length();else end++;if(target<0||start>=end)return text;SpannableString marked=new SpannableString(text);marked.setSpan(new BackgroundColorSpan(Color.rgb(255,232,150)),start,end,SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);return marked;}
     private int currentBodyLine(){if(detailBody==null||detailBody.getLayout()==null)return 0;int[] scrollPos=new int[2],bodyPos=new int[2];pageScroll.getLocationInWindow(scrollPos);detailBody.getLocationInWindow(bodyPos);int localY=Math.max(0,scrollPos[1]-bodyPos[1]);android.text.Layout layout=detailBody.getLayout();int offset=layout.getLineStart(layout.getLineForVertical(localY));String text=detailBody.getText().toString();int line=0;for(int i=0;i<Math.min(offset,text.length());i++)if(text.charAt(i)=='\n')line++;return line;}
-    private void setMarker(String id){JSONObject n=find(id);if(n==null)return;int line=currentBodyLine();JSONObject changed=NoteData.changed(this,id,n.optString("text"),n.optString("color",NoteData.COLORS[0]),false);try{changed.put("marker_line",line);changed.put("marked",true);}catch(JSONException ignored){}notes=NoteData.merge(notes,new JSONArray().put(changed));persist();render();pageScroll.post(()->scrollToMarker(line));}
+    private void setMarker(String id){JSONObject n=find(id);if(n==null)return;int line=currentBodyLine();JSONObject changed=NoteData.changed(this,id,n.optString("text"),n.optString("color",NoteData.COLORS[1]),false);try{changed.put("marker_line",line);changed.put("marked",true);}catch(JSONException ignored){}notes=NoteData.merge(notes,new JSONArray().put(changed));persist();render();pageScroll.post(()->scrollToMarker(line));}
     private void goToMarker(String id){JSONObject n=find(id);if(n==null||!n.has("marker_line")){Toast.makeText(this,"No marker set for this note",Toast.LENGTH_SHORT).show();return;}scrollToMarker(n.optInt("marker_line",0));}
     private void scrollToMarker(int target){if(detailBody==null||detailBody.getLayout()==null)return;android.text.Layout layout=detailBody.getLayout();String text=detailBody.getText().toString();int logical=0,visual=0;for(;visual<layout.getLineCount();visual++){int start=layout.getLineStart(visual);if(logical>=target)break;int end=layout.getLineEnd(visual);for(int i=start;i<Math.min(end,text.length());i++)if(text.charAt(i)=='\n')logical++;}int[] scrollPos=new int[2],bodyPos=new int[2];pageScroll.getLocationInWindow(scrollPos);detailBody.getLocationInWindow(bodyPos);int bodyTop=pageScroll.getScrollY()+bodyPos[1]-scrollPos[1];pageScroll.smoothScrollTo(0,Math.max(0,bodyTop+layout.getLineTop(Math.min(visual,layout.getLineCount()-1))-dp(24)));}
 
@@ -139,8 +139,8 @@ public class MainActivity extends Activity {
     private JSONObject find(String id){for(int i=0;i<notes.length();i++){JSONObject n=notes.optJSONObject(i);if(n!=null&&id.equals(n.optString("id")))return n;}return null;}
     private void edit(String id){
         JSONObject old=id==null?null:find(id);EditText input=new EditText(this);input.setHint("Write a note…");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setMinLines(4);input.setGravity(Gravity.TOP|Gravity.START);
-        if(old!=null)input.setText(old.optString("text"));String color=old==null?NoteData.COLORS[(nextColor++)%NoteData.COLORS.length]:old.optString("color",NoteData.COLORS[0]);
-        new AlertDialog.Builder(this).setTitle(old==null?"New note":"Edit note").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{String value=input.getText().toString();if(value.trim().isEmpty())return;JSONObject changed=NoteData.changed(this,id,value,color,false);notes=NoteData.merge(notes,new JSONArray().put(changed));persist();render();}).show();
+        if(old!=null)input.setText(old.optString("text"));String color=old==null?NoteData.COLORS[(nextColor++)%NoteData.COLORS.length]:old.optString("color",NoteData.COLORS[1]);
+        new AlertDialog.Builder(this).setTitle(old==null?"New note":"Edit note").setView(input).setNegativeButton("× Cancel",null).setPositiveButton("✓ Save",(d,w)->{String value=input.getText().toString();if(value.trim().isEmpty())return;JSONObject changed=NoteData.changed(this,id,value,color,false);notes=NoteData.merge(notes,new JSONArray().put(changed));persist();render();}).show();
     }
     private void chooseColor(String id){new AlertDialog.Builder(this).setTitle("Note background").setItems(NoteData.COLOR_NAMES,(d,index)->applyColor(id,index)).show();}
     private void applyColor(String id,int index){JSONObject n=find(id);if(n==null)return;JSONObject changed=NoteData.changed(this,id,n.optString("text"),NoteData.COLORS[index],false);notes=NoteData.merge(notes,new JSONArray().put(changed));persist();render();}

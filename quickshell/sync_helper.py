@@ -38,13 +38,13 @@ def safe_notes(value):
             continue
         note_id = note.get("id")
         text = note.get("text", "")
-        color = note.get("color", "#E9DCFF")
+        color = note.get("color", "#554B68")
         if not isinstance(note_id, str) or not note_id or len(note_id) > 128:
             continue
         if not isinstance(text, str) or len(text) > 50000:
             continue
         if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-            color = "#E9DCFF"
+            color = "#554B68"
         clean = {
             "id": note_id,
             "text": text,
