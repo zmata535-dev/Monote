@@ -234,9 +234,7 @@ BarWidget {
             applyRefresh(result.notes || [])
         } else if (result.mode === "push") {
             var canonical = (result.notes || []).find(function(item) { return item.id === result.id })
-            if (!canonical) {
-                setStatus("status.push_missing")
-            } else if (canonical.deleted) {
+            if (canonical && canonical.deleted) {
                 notes = notes.filter(function(item) { return item.id !== result.id })
                 selectedIndex = Math.max(0, Math.min(selectedIndex, notes.length - 1))
                 noteOpen = false
@@ -245,14 +243,8 @@ BarWidget {
                 saveNotes()
                 setStatus("status.deleted_server")
             } else {
-                for (var j = 0; j < notes.length; j++) if (notes[j].id === result.id) {
-                    if (canonical.pinned === undefined) canonical.pinned = notes[j].pinned === true
-                    notes[j] = canonical
-                }
-                notes = notes.slice()
-                syncEditorText()
                 saveNotes()
-                setStatus("status.pushed")
+                setStatus("status.push_pending")
             }
         } else {
             var found = (result.notes || []).find(function(item) { return item.id === result.id })

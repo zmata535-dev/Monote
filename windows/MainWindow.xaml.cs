@@ -482,8 +482,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 response.EnsureSuccessStatusCode();
                 serverNotes = await ReadNotesAsync(response);
                 var canonical = serverNotes.FirstOrDefault(n => n.Id == selectedId);
-                if (canonical is null) SetStatus("The server did not return this note.");
-                else if (canonical.Deleted)
+                if (canonical is { Deleted: true })
                 {
                     Notes.Remove(selected);
                     NotesList.SelectedIndex = Notes.Count == 0 ? -1 : Math.Clamp(NotesList.SelectedIndex, 0, Notes.Count - 1);
@@ -491,11 +490,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 }
                 else
                 {
-                    var index = Notes.IndexOf(selected);
-                    Notes[index] = canonical;
-                    NotesList.SelectedItem = canonical;
-                    UpdateMarkerActionVisibility();
-                    SetStatus("Pushed this note; refreshed its server copy.");
+                    SetStatus("Pushed; waiting for server confirmation.");
                 }
             }
             else

@@ -397,6 +397,25 @@ public class ClientActivity extends Activity {
                 JSONArray incoming = push ? new JSONArray().put(snapshot) : new JSONArray();
                 JSONArray remote = LanSync.request(ip, port, push, incoming);
                 JSONObject canonical = findIn(remote, id);
+                if (push) {
+                    if (canonical != null && canonical.optBoolean("deleted", false)) {
+                        JSONArray updated = replaceLocalNote(id, canonical);
+                        runOnUiThread(() -> {
+                            notes = updated;
+                            openNoteId = null;
+                            editingNote = false;
+                            colorPickerOpen = false;
+                            render();
+                            status.setText("This note was deleted on Monote Server.");
+                        });
+                    } else {
+                        runOnUiThread(() -> {
+                            if (detailSyncStatus != null)
+                                detailSyncStatus.setText("Pushed; waiting for server confirmation.");
+                        });
+                    }
+                    return;
+                }
                 if (canonical == null) {
                     runOnUiThread(() -> detailSyncStatus.setText("No server copy of this note was found."));
                     return;
@@ -412,7 +431,7 @@ public class ClientActivity extends Activity {
                     }
                     render();
                     if (!deleted && detailSyncStatus != null)
-                        detailSyncStatus.setText(push ? "Pushed this note; server list refreshed." : "Pulled this note from Monote Server.");
+                        detailSyncStatus.setText("Pulled this note from Monote Server.");
                     else status.setText("This note was deleted on Monote Server.");
                 });
             } catch (Exception e) {

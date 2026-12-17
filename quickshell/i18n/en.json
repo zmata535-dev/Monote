@@ -47,6 +47,7 @@
   "status.sync_failed": "Monote sync failed.",
   "status.found": "Found %1.",
   "status.pushed": "Pushed this note; server list refreshed.",
+  "status.push_pending": "Pushed; waiting for server confirmation.",
   "status.push_missing": "The server did not return this note.",
   "status.no_server_copy": "No server copy of this note was found.",
   "status.deleted_server": "This note was deleted on Monote Server.",
