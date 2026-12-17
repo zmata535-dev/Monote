@@ -31,6 +31,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly string _folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Monote");
     private bool _loadingEditor;
     private bool _editing;
+    private string _editOriginal = "";
+    private long _editOriginalUpdatedAt;
+    private string _editOriginalUpdatedBy = "";
     private string _host = "";
     private int _port = DefaultHttpPort;
 
@@ -59,7 +62,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             if (File.Exists(NotesPath))
             {
                 var saved = JsonSerializer.Deserialize<List<Note>>(File.ReadAllText(NotesPath)) ?? [];
-                foreach (var note in saved.Where(n => !n.Deleted)) Notes.Add(note);
+                foreach (var note in saved.Where(n => !n.Deleted).OrderByDescending(n => n.Pinned).ThenByDescending(n => n.UpdatedAt)) Notes.Add(note);
             }
             if (File.Exists(SettingsPath))
             {
@@ -88,12 +91,24 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         foreach (var hex in Colors)
         {
             var swatch = new Button {
-                Width = 24, Height = 24, Padding = new Thickness(0), Margin = new Thickness(0, 0, 7, 0),
+                Width = 26, Height = 26, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 0),
                 Background = BrushFor(hex), BorderBrush = new SolidColorBrush(Color.FromRgb(85, 87, 96)),
-                ToolTip = hex, Tag = hex
+                BorderThickness = new Thickness(1), ToolTip = hex, Tag = hex
             };
             swatch.Click += (_, _) => ApplyColor((string)swatch.Tag);
             PalettePanel.Children.Add(swatch);
+        }
+    }
+
+    private void UpdatePaletteSelection(string activeHex)
+    {
+        var accent = (Brush)FindResource("Accent");
+        var border = new SolidColorBrush(Color.FromRgb(85, 87, 96));
+        foreach (var child in PalettePanel.Children.OfType<Button>())
+        {
+            var isSelected = string.Equals(child.Tag?.ToString(), activeHex, StringComparison.OrdinalIgnoreCase);
+            child.BorderThickness = new Thickness(isSelected ? 3 : 1);
+            child.BorderBrush = isSelected ? accent : border;
         }
     }
 
@@ -111,16 +126,22 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _loadingEditor = true;
         Editor.Text = note.Text;
         Editor.IsEnabled = true;
-        Editor.Background = BrushFor(note.Color);
+        EditorFrame.Background = BrushFor(note.Color);
         _loadingEditor = false;
+        ColorPickerCard.Visibility = Visibility.Collapsed;
+        UpdatePaletteSelection(note.Color);
         ApplyDwmCaption(note.Color);
         ListPage.Visibility = Visibility.Collapsed;
         DetailPage.Visibility = Visibility.Visible;
         EditButton.Content = "✎";
         EditButton.ToolTip = "Edit note";
         AutomationProperties.SetName(EditButton, "Edit note");
+        CancelButton.Visibility = Visibility.Collapsed;
         Editor.IsReadOnly = true;
         WindowTitle.Text = "Monote";
+        UpdateMarkerActionVisibility();
+        UpdatePinButton();
+        Dispatcher.BeginInvoke(UpdateEditorFades);
     }
 
     private void Editor_TextChanged(object sender, TextChangedEventArgs e)
@@ -144,17 +165,49 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void SetStatus(string message) => StatusLabel.Text = message;
 
+    private void UpdateMarkerActionVisibility()
+    {
+        var hasMarker = SelectedNote?.MarkerLine is not null;
+        SetMarkerButton.Visibility = Visibility.Visible;
+        GotoMarkerButton.Visibility = hasMarker ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdatePinButton()
+    {
+        if (SelectedNote is not { } note) return;
+        PinButton.Content = note.Pinned ? "📍" : "📌";
+        PinButton.ToolTip = note.Pinned ? "Unpin note" : "Pin note";
+        AutomationProperties.SetName(PinButton, PinButton.ToolTip?.ToString() ?? "Pin note");
+    }
+
+    private void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedNote is not { } note) return;
+        note.Pinned = !note.Pinned;
+        note.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        note.UpdatedBy = Environment.MachineName + ":windows";
+        var ordered = Notes.OrderByDescending(n => n.Pinned).ThenByDescending(n => n.UpdatedAt).ToList();
+        for (var i = 0; i < ordered.Count; i++) { var current = Notes.IndexOf(ordered[i]); if (current != i) Notes.Move(current, i); }
+        UpdatePinButton();
+        SaveLocal();
+        SetStatus(note.Pinned ? "Note pinned." : "Note unpinned.");
+    }
+
     private void Add_Click(object sender, RoutedEventArgs e)
     {
         var note = new Note { Id = Guid.NewGuid().ToString(), Text = "", Color = Colors[1],
             UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), UpdatedBy = Environment.MachineName + ":windows" };
         Notes.Insert(0, note);
         NotesList.SelectedItem = note;
+        _editOriginal = "";
+        _editOriginalUpdatedAt = note.UpdatedAt;
+        _editOriginalUpdatedBy = note.UpdatedBy;
         _editing = true;
         Editor.IsReadOnly = false;
         EditButton.Content = "✓";
         EditButton.ToolTip = "Save note";
         AutomationProperties.SetName(EditButton, "Save note");
+        CancelButton.Visibility = Visibility.Visible;
         Editor.Focus();
         SaveLocal();
         SetStatus("New note created locally.");
@@ -176,11 +229,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (SelectedNote is not { } note) return;
         note.Color = color;
-        Editor.Background = BrushFor(color);
+        EditorFrame.Background = BrushFor(color);
+        ColorPickerCard.Visibility = Visibility.Collapsed;
+        UpdatePaletteSelection(color);
         ApplyDwmCaption(color);
         TitleBar.Background = BrushFor(color);
         NotesList.Items.Refresh();
         SaveLocal();
+    }
+
+    private void ColorToggle_Click(object sender, RoutedEventArgs e)
+    {
+        ColorPickerCard.Visibility = ColorPickerCard.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private async void Discover_Click(object sender, RoutedEventArgs e)
@@ -247,6 +307,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     var index = Notes.IndexOf(selected);
                     Notes[index] = canonical;
                     NotesList.SelectedItem = canonical;
+                    UpdateMarkerActionVisibility();
                     SetStatus("Pushed this note; refreshed its server copy.");
                 }
             }
@@ -268,6 +329,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     var index = Notes.IndexOf(selected);
                     Notes[index] = remote;
                     NotesList.SelectedItem = remote;
+                    UpdateMarkerActionVisibility();
                     SetStatus("Pulled this note from Monote Server.");
                 }
             }
@@ -293,6 +355,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         note.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         note.UpdatedBy = Environment.MachineName + ":windows";
         SaveLocal();
+        UpdateMarkerActionVisibility();
+        UpdatePinButton();
         SetStatus($"Marker set at line {note.MarkerLine + 1}.");
     }
 
@@ -307,20 +371,56 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void Edit_Click(object sender, RoutedEventArgs e)
     {
-        if (SelectedNote is null) return;
+        if (SelectedNote is not { } note) return;
+        if (!_editing)
+        {
+            _editOriginal = note.Text;
+            _editOriginalUpdatedAt = note.UpdatedAt;
+            _editOriginalUpdatedBy = note.UpdatedBy;
+        }
         _editing = !_editing;
         Editor.IsReadOnly = !_editing;
         EditButton.Content = _editing ? "✓" : "✎";
         EditButton.ToolTip = _editing ? "Save note" : "Edit note";
         AutomationProperties.SetName(EditButton, EditButton.ToolTip?.ToString() ?? "Edit note");
+        CancelButton.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
         if (_editing) Editor.Focus();
         else SaveLocal();
+    }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedNote is not { } note) return;
+        _editing = false;
+        _loadingEditor = true;
+        note.Text = _editOriginal;
+        if (_editOriginalUpdatedAt > 0) note.UpdatedAt = _editOriginalUpdatedAt;
+        if (!string.IsNullOrEmpty(_editOriginalUpdatedBy)) note.UpdatedBy = _editOriginalUpdatedBy;
+        Editor.Text = _editOriginal;
+        _loadingEditor = false;
+        Editor.IsReadOnly = true;
+        EditButton.Content = "✎";
+        EditButton.ToolTip = "Edit note";
+        AutomationProperties.SetName(EditButton, "Edit note");
+        CancelButton.Visibility = Visibility.Collapsed;
+        SaveLocal();
+    }
+
+    private void Editor_ScrollChanged(object sender, ScrollChangedEventArgs e) => UpdateEditorFades();
+
+    private void UpdateEditorFades()
+    {
+        var overflows = Editor.ExtentHeight > Editor.ViewportHeight + 1;
+        EditorTopFade.Visibility = overflows && Editor.VerticalOffset > 1 ? Visibility.Visible : Visibility.Collapsed;
+        EditorBottomFade.Visibility = overflows && Editor.VerticalOffset + Editor.ViewportHeight < Editor.ExtentHeight - 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Back_Click(object sender, RoutedEventArgs e)
     {
         _editing = false;
         Editor.IsReadOnly = true;
+        CancelButton.Visibility = Visibility.Collapsed;
+        ColorPickerCard.Visibility = Visibility.Collapsed;
         NotesList.SelectedIndex = -1;
         DetailPage.Visibility = Visibility.Collapsed;
         ListPage.Visibility = Visibility.Visible;
@@ -330,6 +430,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void ToggleStatusBar_Click(object sender, RoutedEventArgs e)
+    {
+        var show = StatusBar.Visibility != Visibility.Visible;
+        StatusBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        var action = show ? "Hide" : "Show";
+        StatusBarToggleButton.Content = show ? "⌄" : "⌃";
+        StatusBarToggleButton.ToolTip = $"{action} floating status bar";
+        AutomationProperties.SetName(StatusBarToggleButton, $"{action} floating status bar");
+    }
 
     private void Window_SourceInitialized(object? sender, EventArgs e) => ApplyDwmCaption("#343743");
 
@@ -366,16 +476,20 @@ public sealed class Note : INotifyPropertyChanged
     private string _text = "";
     private string _color = "#554B68";
     private long _updatedAt;
+    private bool _pinned;
     public event PropertyChangedEventHandler? PropertyChanged;
     [JsonPropertyName("id")] public string Id { get; set; } = Guid.NewGuid().ToString();
     [JsonPropertyName("text")] public string Text { get => _text; set { _text = value ?? ""; Changed(); Changed(nameof(Preview)); } }
     [JsonPropertyName("color")] public string Color { get => _color; set { _color = value ?? "#554B68"; Changed(); } }
     [JsonPropertyName("deleted")] public bool Deleted { get; set; }
+    [JsonPropertyName("pinned")] public bool Pinned { get => _pinned; set { _pinned = value; Changed(); Changed(nameof(PinGlyph)); } }
     [JsonPropertyName("updated_at")] public long UpdatedAt { get => _updatedAt; set { _updatedAt = value; Changed(); Changed(nameof(UpdatedLabel)); } }
     [JsonPropertyName("updated_by")] public string UpdatedBy { get; set; } = "";
     [JsonPropertyName("marked")] public bool Marked { get; set; }
     [JsonPropertyName("marker_line")] public int? MarkerLine { get; set; }
     [JsonIgnore] public string Preview => Text.Split('\n', 2)[0] is { Length: > 0 } first ? first : "New note";
+    [JsonIgnore] public string BodyPreview => string.Join("\n", Text.Split('\n').Skip(1).Where(line => !string.IsNullOrWhiteSpace(line)).Take(2));
+    [JsonIgnore] public string PinGlyph => Pinned ? "📌" : "";
     [JsonIgnore] public string UpdatedLabel => DateTimeOffset.FromUnixTimeMilliseconds(Math.Max(0, UpdatedAt)).ToLocalTime().ToString("g");
     private void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

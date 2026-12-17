@@ -678,9 +678,9 @@ def open_note(note, goto_marker=False):
     except (TypeError, ValueError):
         marker_line = None
     actions = [("1", "Edit"), ("2", "Background"),
-               ("3", "Replace marker" if marker_line is not None else "Set marker"),
-               ("4", "Goto mark"), ("5", "Delete"), ("6", "Push"),
-               ("7", "Pull"), ("8", "Back")]
+               ("3", "Goto mark" if marker_line is not None else "Set marker"),
+               ("4", "Delete"), ("5", "Push"), ("6", "Pull"),
+               ("7", "Back")]
     body = str(note.get("text", ""))
     width = max(24, shutil.get_terminal_size(fallback=(80, 24)).columns - 4)
     body_lines = []
@@ -879,18 +879,16 @@ def main():
                             notes = merge_notes(notes, [note])
                             save_notes(notes)
                     elif action == "3":
-                        note = make_note(note.get("text", ""), note.get("color", COLORS[0]), note)
-                        note["marker_line"] = current_line
-                        notes = merge_notes(notes, [note])
-                        save_notes(notes)
-                        message = f"Marker replaced at line {current_line + 1}."
-                        goto_marker = True
-                    elif action == "4":
-                        if note.get("marker_line") is None:
-                            message = "No marker set for this note."
-                        else:
+                        if note.get("marker_line") is not None:
                             goto_marker = True
-                    elif action == "5":
+                        else:
+                            note = make_note(note.get("text", ""), note.get("color", COLORS[0]), note)
+                            note["marker_line"] = current_line
+                            notes = merge_notes(notes, [note])
+                            save_notes(notes)
+                            message = f"Marker set at line {current_line + 1}."
+                            goto_marker = True
+                    elif action == "4":
                         if not confirm_delete():
                             message = "Delete canceled."
                             continue
@@ -899,14 +897,14 @@ def main():
                         save_notes(notes)
                         note = None
                         message = "Note deleted. Push to sync the deletion."
-                    elif action == "6":
+                    elif action == "5":
                         notes = replace_notes(request_host(settings, push=True, notes=[note]))
                         save_notes(notes)
                         note = next((item for item in notes if item.get("id") == note.get("id")), None)
                         if note and note.get("deleted", False):
                             note = None
                         message = "Pushed this note; refreshed from the server's authoritative set."
-                    elif action == "7":
+                    elif action == "6":
                         server_notes = request_host(settings)
                         server_note = next((item for item in server_notes
                                             if item.get("id") == note.get("id")), None)

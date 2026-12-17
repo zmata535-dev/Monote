@@ -10,6 +10,7 @@
     <SolidColorBrush x:Key="Foreground" Color="#F3F3F5" />
     <SolidColorBrush x:Key="Muted" Color="#A5A8B2" />
     <SolidColorBrush x:Key="Accent" Color="#A997F2" />
+    <DropShadowEffect x:Key="PinGlyphShadow" Color="#000000" BlurRadius="5" ShadowDepth="2" Opacity="0.85" />
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="{StaticResource Foreground}" />
       <Setter Property="Background" Value="#343743" />

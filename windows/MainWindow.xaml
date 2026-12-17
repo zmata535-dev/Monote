@@ -10,24 +10,31 @@
     <shell:WindowChrome CaptionHeight="42" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="8" UseAeroCaptionButtons="False" />
   </shell:WindowChrome.WindowChrome>
   <Grid>
-    <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <Border x:Name="TitleBar" Grid.Row="0" Background="#343743" Padding="16,0,8,0">
+    <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <Border x:Name="TitleBar" Grid.Row="0" Background="#343743" Padding="16,2,8,0">
       <DockPanel LastChildFill="True">
-        <Button x:Name="TitleCloseButton" DockPanel.Dock="Right" Content="×" Width="40" Height="32" Margin="8,0,0,0" Padding="0"
+        <Button x:Name="TitleCloseButton" DockPanel.Dock="Right" Content="×" Width="40" Height="32" Margin="8,2,0,0" Padding="0,2,0,0"
                 FontSize="20" Background="Transparent" BorderThickness="0" Foreground="White"
                 shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="Close_Click" ToolTip="Close Monote" />
+        <Button x:Name="StatusBarToggleButton" DockPanel.Dock="Right" Content="⌄" Width="36" Height="32" Margin="8,2,0,0" Padding="0,2,0,0"
+                FontSize="16" Background="Transparent" BorderThickness="0" Foreground="White"
+                shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="ToggleStatusBar_Click"
+                ToolTip="Hide floating status bar" AutomationProperties.Name="Hide floating status bar" />
         <TextBlock x:Name="WindowTitle" Text="Monote" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Foreground="White" />
       </DockPanel>
     </Border>
-    <Grid x:Name="ListPage" Grid.Row="1" Margin="18">
+    <Grid x:Name="ListPage" Grid.Row="1" Margin="18,0,18,18">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <DockPanel Grid.Row="0" Margin="0,0,0,14">
+      <DockPanel Grid.Row="0" Margin="0,2,0,14" Padding="0,2,0,0">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <Button Content="Discover" ToolTip="Discover Monote Server" Click="Discover_Click"/>
-          <Button Content="＋" ToolTip="Add note" AutomationProperties.Name="Add note" Click="Add_Click"/>
+          <Button Content="Discover" Padding="12,2,12,7" ToolTip="Discover Monote Server" Click="Discover_Click"/>
+          <Button Content="＋" Padding="12,2,12,7" ToolTip="Add note" AutomationProperties.Name="Add note" Click="Add_Click"/>
         </StackPanel>
-        <TextBox x:Name="HostBox" Width="220" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,8,0"
-                 ToolTip="Monote Server IP address" TextChanged="HostBox_TextChanged" />
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="Server :" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold"/>
+          <TextBox x:Name="HostBox" Width="220" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="9,2,9,7"
+                   ToolTip="Monote Server IP address" TextChanged="HostBox_TextChanged" />
+        </StackPanel>
       </DockPanel>
       <Border Grid.Row="1" Background="{StaticResource Surface}" CornerRadius="10" Padding="8">
         <ListBox x:Name="NotesList" ItemsSource="{Binding Notes}" SelectionChanged="NotesList_SelectionChanged"
@@ -36,35 +43,81 @@
             <Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,0,7"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
           </Style></ListBox.ItemContainerStyle>
-          <ListBox.ItemTemplate><DataTemplate><Border Background="{Binding Color, Converter={StaticResource NoteColorConverter}}" CornerRadius="7" Padding="11,10">
-            <StackPanel><TextBlock Text="{Binding Preview}" Foreground="#FFFFFF" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-              <TextBlock Text="{Binding UpdatedLabel}" Foreground="#C3C3CC" FontSize="11" Margin="0,4,0,0"/></StackPanel>
+          <ListBox.ItemTemplate><DataTemplate><Border CornerRadius="7" Padding="11,10" Background="{Binding Color, Converter={StaticResource NoteColorConverter}}">
+            <Border.Style><Style TargetType="Border">
+              <Setter Property="BorderThickness" Value="0"/>
+              <Style.Triggers><DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=IsSelected}" Value="True">
+                <Setter Property="BorderThickness" Value="2"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+              </DataTrigger></Style.Triggers>
+            </Style></Border.Style>
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <StackPanel><TextBlock Text="{Binding Preview}" Foreground="#F1F3F7" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding BodyPreview}" Foreground="#C4CBD6" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="34" Margin="0,3,0,0"/>
+                <TextBlock Text="{Binding UpdatedLabel}" Foreground="#A5A8B2" FontSize="11" Margin="0,4,0,0"/></StackPanel>
+              <TextBlock Grid.Column="1" Text="{Binding PinGlyph}" Foreground="{StaticResource Accent}" FontSize="20" FontWeight="Bold" VerticalAlignment="Top" Margin="10,0,1,0" Effect="{StaticResource PinGlyphShadow}" AutomationProperties.Name="Pinned note"/>
+            </Grid>
           </Border></DataTemplate></ListBox.ItemTemplate>
         </ListBox>
       </Border>
     </Grid>
-    <Grid x:Name="DetailPage" Grid.Row="1" Margin="18" Visibility="Collapsed">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <DockPanel Grid.Row="0" Margin="0,0,0,10">
+    <Grid x:Name="DetailPage" Grid.Row="1" Margin="18,0,18,18" Visibility="Collapsed">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <DockPanel Grid.Row="0" Margin="0,2,0,10" Padding="0,2,0,0">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <Button Content="⬇" ToolTip="Pull note" AutomationProperties.Name="Pull note" Click="Pull_Click"/>
-          <Button Content="⬆" ToolTip="Push note" AutomationProperties.Name="Push note" Click="Push_Click"/>
-          <Button x:Name="EditButton" Content="✎" ToolTip="Edit note" AutomationProperties.Name="Edit note" Click="Edit_Click"/>
-          <Button Content="⚑" ToolTip="Set marker" AutomationProperties.Name="Set marker" Click="SetMarker_Click"/>
-          <Button Content="↧" ToolTip="Go to mark" AutomationProperties.Name="Go to mark" Click="GotoMarker_Click"/>
-          <Button Content="⌫" ToolTip="Delete note" AutomationProperties.Name="Delete note" Click="Delete_Click"/>
+          <Button x:Name="EditButton" Content="✎" ToolTip="Edit note" AutomationProperties.Name="Edit note" Padding="0,2,0,0" Click="Edit_Click"/>
+          <Button x:Name="CancelButton" Content="✕" ToolTip="Cancel" AutomationProperties.Name="Cancel" Padding="0,2,0,0" Visibility="Collapsed" Click="Cancel_Click"/>
+          <Button Content="⬆" ToolTip="Push note" AutomationProperties.Name="Push note" Padding="0,2,0,0" Click="Push_Click"/>
+          <Button Content="⬇" ToolTip="Pull note" AutomationProperties.Name="Pull note" Padding="0,2,0,0" Click="Pull_Click"/>
+          <Button x:Name="SetMarkerButton" Content="⚑" ToolTip="Mark line" AutomationProperties.Name="Mark line" Padding="0,2,0,0" Click="SetMarker_Click"/>
+          <Button x:Name="GotoMarkerButton" Content="↧" ToolTip="Go to mark" AutomationProperties.Name="Go to mark" Padding="0,2,0,0" Click="GotoMarker_Click"/>
+          <Button x:Name="ColorButton" Content="●" ToolTip="Choose note color" AutomationProperties.Name="Choose note color" Padding="0,2,0,0" Click="ColorToggle_Click"/>
+          <Button x:Name="PinButton" Content="📌" ToolTip="Pin note" AutomationProperties.Name="Pin note" Padding="0,2,0,0" Effect="{StaticResource PinGlyphShadow}" Click="Pin_Click"/>
+          <Button Content="⌫" ToolTip="Delete note" AutomationProperties.Name="Delete note" Padding="0,2,0,0" Click="Delete_Click"/>
         </StackPanel>
-        <Button DockPanel.Dock="Left" Content="‹" ToolTip="Back to notes" AutomationProperties.Name="Back to notes" Click="Back_Click" Margin="0,0,12,0" />
+        <Button DockPanel.Dock="Left" Content="‹" ToolTip="Back to notes" AutomationProperties.Name="Back to notes" Padding="0,2,0,0" Click="Back_Click" Margin="0,0,12,0" />
       </DockPanel>
-      <TextBox x:Name="Editor" Grid.Row="1" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap"
-               VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" FontSize="16" Padding="16"
-               BorderThickness="0" Background="#554B68" Foreground="#FFFFFF" CaretBrush="#FFFFFF"
-               TextChanged="Editor_TextChanged" IsReadOnly="True"/>
-      <WrapPanel x:Name="PalettePanel" Grid.Row="2" Margin="0,10,0,0" VerticalAlignment="Center" />
+      <Border x:Name="ColorPickerCard" Grid.Row="1" Margin="0,0,0,10" Padding="10,8" Background="{StaticResource Surface}" BorderBrush="#484B57" BorderThickness="1" CornerRadius="7" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock Text="NOTE COLOR" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Muted}" Margin="0,0,0,6"/>
+          <WrapPanel x:Name="PalettePanel" VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+      <Border x:Name="EditorFrame" Grid.Row="2" Background="#554B68" CornerRadius="7" ClipToBounds="True">
+        <Grid>
+          <TextBox x:Name="Editor" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" FontSize="16" Padding="16"
+                   BorderThickness="0" Background="Transparent" Foreground="#D3D3D3" CaretBrush="#F1F3F7"
+                   ScrollViewer.ScrollChanged="Editor_ScrollChanged"
+                   TextChanged="Editor_TextChanged" IsReadOnly="True"/>
+          <Border x:Name="EditorTopFade" Height="32" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#FF14161A" Offset="0.0"/>
+                <GradientStop Color="#9914161A" Offset="0.55"/>
+                <GradientStop Color="#0014161A" Offset="1.0"/>
+              </LinearGradientBrush>
+            </Border.Background>
+          </Border>
+          <Border x:Name="EditorBottomFade" Height="32" VerticalAlignment="Bottom" IsHitTestVisible="False" Visibility="Collapsed">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#0014161A" Offset="0.0"/>
+                <GradientStop Color="#9914161A" Offset="0.45"/>
+                <GradientStop Color="#FF14161A" Offset="1.0"/>
+              </LinearGradientBrush>
+            </Border.Background>
+          </Border>
+        </Grid>
+      </Border>
     </Grid>
-    <DockPanel Grid.Row="2" Margin="18,0,18,12">
-      <TextBlock x:Name="ConnectionLabel" DockPanel.Dock="Right" Foreground="{StaticResource Muted}"/>
-      <TextBlock x:Name="StatusLabel" Text="Ready" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
-    </DockPanel>
+    <Border x:Name="StatusBar" Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
+            Margin="18,0,18,12" Padding="12,8" Background="#F0242731" BorderBrush="#484B57"
+            BorderThickness="1" CornerRadius="10" Panel.ZIndex="5">
+      <DockPanel LastChildFill="True">
+        <TextBlock x:Name="ConnectionLabel" DockPanel.Dock="Right" Margin="14,0,0,0" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+        <TextBlock x:Name="StatusLabel" Text="Ready" Foreground="{StaticResource Muted}"
+                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+      </DockPanel>
+    </Border>
   </Grid>
 </Window>

@@ -45,12 +45,16 @@ def safe_notes(value):
             continue
         if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             color = "#554B68"
+        try:
+            raw_updated_at = int(note.get("updated_at") or 0)
+        except (TypeError, ValueError):
+            raw_updated_at = 0
         clean = {
             "id": note_id,
             "text": text,
             "color": color,
             "deleted": bool(note.get("deleted", False)),
-            "updated_at": max(0, min(int(note.get("updated_at", 0)), 9_999_999_999_999)),
+            "updated_at": max(0, min(raw_updated_at, 9_999_999_999_999)),
             "updated_by": str(note.get("updated_by", ""))[:128],
         }
         if isinstance(note.get("marked"), bool):
@@ -73,6 +77,8 @@ def discover():
     found = None
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, "SO_REUSEPORT"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
         sock.bind(("", DISCOVERY_PORT))
         sock.settimeout(0.35)
         until = time.monotonic() + 4.5

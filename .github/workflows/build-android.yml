@@ -1,0 +1,45 @@
+name: Build Android Monote
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "android-client/**"
+      - ".github/workflows/build-android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Build Monote Server APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+      - name: Build Monote Client APK
+        working-directory: android-client
+        run: gradle assembleDebug --no-daemon
+      - name: Stage APKs
+        run: |
+          mkdir -p dist-apks
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apks/Monote-Server.apk
+          cp android-client/app/build/outputs/apk/debug/app-debug.apk dist-apks/Monote.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Monote-Android-APKs
+          path: dist-apks/*.apk
+          if-no-files-found: error
+          retention-days: 30
