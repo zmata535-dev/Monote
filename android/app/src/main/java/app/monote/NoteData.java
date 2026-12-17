@@ -39,6 +39,8 @@ final class NoteData {
                 }
                 Object marked=client.opt("marked");
                 if(client.has("marked")&&marked instanceof Boolean&&(!updated.has("marked")||updated.optBoolean("marked")!=((Boolean)marked))){updated.put("marked",marked);changed=true;}
+                Object pinned=client.opt("pinned");
+                if(client.has("pinned")&&pinned instanceof Boolean&&(!updated.has("pinned")||updated.optBoolean("pinned")!=((Boolean)pinned))){updated.put("pinned",pinned);changed=true;}
                 if(changed){updated.put("updated_at",Math.max(now(),old.optLong("updated_at",0)+1));updated.put("updated_by","monote-server");current.put(position,updated);}
             }catch(Exception ignored){}
         }

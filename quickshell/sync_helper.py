@@ -55,6 +55,8 @@ def safe_notes(value):
         }
         if isinstance(note.get("marked"), bool):
             clean["marked"] = note["marked"]
+        if isinstance(note.get("pinned"), bool):
+            clean["pinned"] = note["pinned"]
         marker = note.get("marker_line")
         if isinstance(marker, int) and not isinstance(marker, bool) and 0 <= marker < 50000:
             clean["marker_line"] = marker
