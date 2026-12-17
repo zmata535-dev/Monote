@@ -16,7 +16,8 @@ import android.view.View;
 import android.widget.*;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import org.json.*;
-import java.util.Arrays;
+import java.text.DateFormat;
+import java.util.*;
 
 public class ClientActivity extends Activity {
     private static final int BG_COLOR = Color.rgb(25, 27, 34);
@@ -254,16 +255,13 @@ public class ClientActivity extends Activity {
         }
         int port = getPreferences(0).getInt("host_port", 45455);
         getPreferences(0).edit().putString("host_ip", ip).apply();
-        status.setText("Pulling notes…");
+        status.setText("Refreshing notes from Monote Server…");
         new Thread(() -> {
             try {
-                JSONArray remote = LanSync.request(ip, port, false, new JSONArray());
-                JSONArray authoritative = ClientData.replaceSaved(this, remote);
+                JSONArray remoteNotes = LanSync.request(ip, port, false, new JSONArray());
                 runOnUiThread(() -> {
-                    notes = authoritative;
-                    status.setText("Synced " + ClientData.visible(authoritative).length() + " notes");
-                    render();
                     swipe.setRefreshing(false);
+                    applyRefreshWithConflicts(remoteNotes);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -272,6 +270,76 @@ public class ClientActivity extends Activity {
                 });
             }
         }, "monote-sync-all").start();
+    }
+
+    private void applyRefreshWithConflicts(JSONArray remoteNotes) {
+        JSONArray current = ClientData.load(this);
+        Map<String, JSONObject> byId = new HashMap<>();
+        for (int i = 0; i < current.length(); i++) {
+            JSONObject n = current.optJSONObject(i);
+            if (n != null) byId.put(n.optString("id"), n);
+        }
+        int added = 0;
+        JSONArray additions = new JSONArray();
+        List<JSONObject[]> conflicts = new ArrayList<>();
+        for (int i = 0; i < remoteNotes.length(); i++) {
+            JSONObject remote = remoteNotes.optJSONObject(i);
+            if (remote == null) continue;
+            String id = remote.optString("id");
+            JSONObject local = byId.get(id);
+            if (local == null) {
+                if (!remote.optBoolean("deleted", false)) {
+                    additions.put(remote);
+                    added++;
+                }
+            } else if (local.optLong("updated_at", 0) != remote.optLong("updated_at", 0)) {
+                conflicts.add(new JSONObject[] { local, remote });
+            }
+        }
+        if (additions.length() > 0) {
+            notes = ClientData.mergeSaved(this, additions);
+        } else {
+            notes = current;
+        }
+        if (conflicts.isEmpty()) {
+            status.setText(added > 0 ? ("Refreshed: " + added + " added.") : "Refreshed notes from Monote Server.");
+            render();
+            return;
+        }
+        promptConflict(conflicts, 0, added, 0, 0);
+    }
+
+    private String formatTimestamp(long ms) {
+        if (ms <= 0) return "unknown";
+        return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(ms));
+    }
+
+    private void promptConflict(List<JSONObject[]> conflicts, int index, int added, int replaced, int kept) {
+        if (index >= conflicts.size()) {
+            status.setText("Refreshed: " + added + " added, " + replaced + " replaced, " + kept + " kept.");
+            render();
+            return;
+        }
+        JSONObject local = conflicts.get(index)[0];
+        JSONObject remote = conflicts.get(index)[1];
+        String text = local.optString("text");
+        String firstLine = text.split("\n", 2)[0];
+        String titleText = firstLine.isEmpty() ? "New note" : firstLine;
+        String serverInfo = remote.optBoolean("deleted", false)
+                ? "Deleted on server"
+                : ("Server: " + formatTimestamp(remote.optLong("updated_at", 0)));
+        String message = "Replace \"" + titleText + "\" with the server version?\n\nLocal: "
+                + formatTimestamp(local.optLong("updated_at", 0)) + "\n" + serverInfo;
+        new AlertDialog.Builder(this)
+                .setTitle("Note Timestamp Conflict (" + (index + 1) + "/" + conflicts.size() + ")")
+                .setMessage(message)
+                .setCancelable(false)
+                .setNegativeButton("Keep local", (d, w) -> promptConflict(conflicts, index + 1, added, replaced, kept + 1))
+                .setPositiveButton("Replace", (d, w) -> {
+                    notes = replaceLocalNote(remote.optString("id"), remote);
+                    promptConflict(conflicts, index + 1, added, replaced + 1, kept);
+                })
+                .show();
     }
 
     private JSONObject findIn(JSONArray all, String id) {

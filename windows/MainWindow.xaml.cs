@@ -295,6 +295,57 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         finally { _connecting = false; UpdateConnectButton(); }
     }
 
+    private async void Refresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_host)) { SetStatus("Enter a server IP or choose Discover."); return; }
+        SetStatus("Refreshing notes from Monote Server…");
+        try
+        {
+            var baseUri = new UriBuilder(Uri.UriSchemeHttp, _host, _port).Uri;
+            using var response = await Http.GetAsync(new Uri(baseUri, "/v1/notes"));
+            response.EnsureSuccessStatusCode();
+            var remoteNotes = await ReadNotesAsync(response);
+            var byId = Notes.ToDictionary(n => n.Id, n => n);
+            int added = 0, replaced = 0, kept = 0;
+
+            foreach (var remote in remoteNotes)
+            {
+                if (!byId.TryGetValue(remote.Id, out var local))
+                {
+                    if (!remote.Deleted) { Notes.Add(remote); added++; }
+                    continue;
+                }
+                if (local.UpdatedAt == remote.UpdatedAt) continue;
+
+                var serverInfo = remote.Deleted ? "Deleted on server" : $"Server: {remote.UpdatedLabel}";
+                var answer = MessageBox.Show(
+                    this,
+                    $"Replace \"{local.Preview}\" with the server version?\n\nLocal: {local.UpdatedLabel}\n{serverInfo}",
+                    "Note Timestamp Conflict",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+
+                if (answer == MessageBoxResult.Yes)
+                {
+                    var index = Notes.IndexOf(local);
+                    if (remote.Deleted) Notes.RemoveAt(index);
+                    else Notes[index] = remote;
+                    replaced++;
+                }
+                else
+                {
+                    kept++;
+                }
+            }
+
+            var ordered = Notes.OrderByDescending(n => n.Pinned).ThenByDescending(n => n.UpdatedAt).ToList();
+            for (var i = 0; i < ordered.Count; i++) { var current = Notes.IndexOf(ordered[i]); if (current != i) Notes.Move(current, i); }
+            SaveLocal();
+            SetStatus($"Refreshed: {added} added, {replaced} replaced, {kept} kept.");
+        }
+        catch (Exception ex) { SetStatus($"Refresh failed: {ex.Message}"); }
+    }
+
     private async void Discover_Click(object sender, RoutedEventArgs e)
     {
         if (_discovering) { SetStatus("Already searching for Monote Server…"); return; }

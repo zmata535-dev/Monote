@@ -230,12 +230,15 @@ def run(args):
     mode = args[0]
     if mode == "discover":
         return discover()
-    if mode not in ("connect", "pull", "push") or len(args) < 3:
+    if mode not in ("connect", "refresh", "pull", "push") or len(args) < 3:
         raise ValueError("Invalid Monote sync operation.")
     host, port = args[1], args[2]
     if mode == "connect":
         notes = safe_notes(request(host, port))
         return {"ok": True, "mode": mode, "host": host, "count": len(notes)}
+    if mode == "refresh":
+        notes = safe_notes(request(host, port))
+        return {"ok": True, "mode": mode, "notes": notes}
     if mode == "pull":
         if len(args) < 4:
             raise ValueError("A note ID is required for Pull.")

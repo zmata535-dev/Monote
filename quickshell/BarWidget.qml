@@ -23,6 +23,10 @@ BarWidget {
     property double editOriginalUpdatedAt: 0
     property string editOriginalUpdatedBy: ""
     property var notes: []
+    property var pendingConflicts: []
+    property int refreshAdded: 0
+    property int refreshReplaced: 0
+    property int refreshKept: 0
     property int selectedIndex: 0
     property string host: ""
     property string connectedHost: ""
@@ -192,7 +196,7 @@ BarWidget {
         if (needsNote && !note) { setStatus("status.select_note"); return }
         if (note) saveNotes()
         busy = true
-        setStatus(mode === "discover" ? "status.searching" : (mode === "connect" ? "status.connecting" : (mode === "push" ? "status.pushing" : "status.pulling")))
+        setStatus(mode === "discover" ? "status.searching" : (mode === "connect" ? "status.connecting" : (mode === "refresh" ? "status.refreshing" : (mode === "push" ? "status.pushing" : "status.pulling"))))
         var args = ["python3", helperPath, mode]
         syncProcess.payload = ""
         syncProcess.stdinEnabled = mode === "push"
@@ -226,6 +230,8 @@ BarWidget {
             syncHostInput()
             saveSettings()
             setStatus("status.connected", host)
+        } else if (result.mode === "refresh") {
+            applyRefresh(result.notes || [])
         } else if (result.mode === "push") {
             var canonical = (result.notes || []).find(function(item) { return item.id === result.id })
             if (!canonical) {
@@ -271,6 +277,75 @@ BarWidget {
             }
         }
     }
+    function formatTimestamp(ms) {
+        var num = Number(ms || 0)
+        if (!num) return "unknown"
+        return Qt.formatDateTime(new Date(num), "yyyy-MM-dd hh:mm")
+    }
+    function applyRemoteNote(remote) {
+        if (remote.deleted) {
+            notes = notes.filter(function(item) { return item.id !== remote.id })
+            if (currentNote() && currentNote().id === remote.id) {
+                noteOpen = false
+                setEditMode(false)
+            }
+            selectedIndex = Math.max(0, Math.min(selectedIndex, notes.length - 1))
+        } else {
+            var replaced = false
+            for (var i = 0; i < notes.length; i++) if (notes[i].id === remote.id) {
+                if (remote.pinned === undefined) remote.pinned = notes[i].pinned === true
+                notes[i] = remote
+                replaced = true
+            }
+            if (!replaced) notes = [remote].concat(notes)
+        }
+        notes = notes.slice()
+        syncEditorText()
+        saveNotes()
+    }
+    function applyRefresh(remoteNotes) {
+        var byId = {}
+        for (var i = 0; i < notes.length; i++) byId[notes[i].id] = notes[i]
+        var added = 0
+        var conflicts = []
+        var additions = []
+        for (var j = 0; j < remoteNotes.length; j++) {
+            var remote = remoteNotes[j]
+            var local = byId[remote.id]
+            if (!local) {
+                if (!remote.deleted) { additions.push(remote); added++ }
+            } else if (Number(local.updated_at || 0) !== Number(remote.updated_at || 0)) {
+                conflicts.push({ local: local, remote: remote })
+            }
+        }
+        if (additions.length) {
+            notes = additions.concat(notes)
+            saveNotes()
+        }
+        refreshAdded = added
+        refreshReplaced = 0
+        refreshKept = 0
+        pendingConflicts = conflicts
+        if (!conflicts.length) {
+            statusKey = ""
+            status = added > 0 ? ("Refreshed: " + added + " added.") : strings.t("status.refreshed")
+        }
+    }
+    function resolveConflict(replace) {
+        if (!pendingConflicts.length) return
+        var item = pendingConflicts[0]
+        if (replace) {
+            applyRemoteNote(item.remote)
+            refreshReplaced++
+        } else {
+            refreshKept++
+        }
+        pendingConflicts = pendingConflicts.slice(1)
+        if (!pendingConflicts.length) {
+            statusKey = ""
+            status = "Refreshed: " + refreshAdded + " added, " + refreshReplaced + " replaced, " + refreshKept + " kept."
+        }
+    }
     function close() {
         if (editingNote) saveNotes()
         setEditMode(false)
@@ -292,7 +367,76 @@ BarWidget {
 
     QtObject {
         id: popupOwner
-        function close() { root.close() }
+        function formatTimestamp(ms) {
+        var num = Number(ms || 0)
+        if (!num) return "unknown"
+        return Qt.formatDateTime(new Date(num), "yyyy-MM-dd hh:mm")
+    }
+    function applyRemoteNote(remote) {
+        if (remote.deleted) {
+            notes = notes.filter(function(item) { return item.id !== remote.id })
+            if (currentNote() && currentNote().id === remote.id) {
+                noteOpen = false
+                setEditMode(false)
+            }
+            selectedIndex = Math.max(0, Math.min(selectedIndex, notes.length - 1))
+        } else {
+            var replaced = false
+            for (var i = 0; i < notes.length; i++) if (notes[i].id === remote.id) {
+                if (remote.pinned === undefined) remote.pinned = notes[i].pinned === true
+                notes[i] = remote
+                replaced = true
+            }
+            if (!replaced) notes = [remote].concat(notes)
+        }
+        notes = notes.slice()
+        syncEditorText()
+        saveNotes()
+    }
+    function applyRefresh(remoteNotes) {
+        var byId = {}
+        for (var i = 0; i < notes.length; i++) byId[notes[i].id] = notes[i]
+        var added = 0
+        var conflicts = []
+        var additions = []
+        for (var j = 0; j < remoteNotes.length; j++) {
+            var remote = remoteNotes[j]
+            var local = byId[remote.id]
+            if (!local) {
+                if (!remote.deleted) { additions.push(remote); added++ }
+            } else if (Number(local.updated_at || 0) !== Number(remote.updated_at || 0)) {
+                conflicts.push({ local: local, remote: remote })
+            }
+        }
+        if (additions.length) {
+            notes = additions.concat(notes)
+            saveNotes()
+        }
+        refreshAdded = added
+        refreshReplaced = 0
+        refreshKept = 0
+        pendingConflicts = conflicts
+        if (!conflicts.length) {
+            statusKey = ""
+            status = added > 0 ? ("Refreshed: " + added + " added.") : strings.t("status.refreshed")
+        }
+    }
+    function resolveConflict(replace) {
+        if (!pendingConflicts.length) return
+        var item = pendingConflicts[0]
+        if (replace) {
+            applyRemoteNote(item.remote)
+            refreshReplaced++
+        } else {
+            refreshKept++
+        }
+        pendingConflicts = pendingConflicts.slice(1)
+        if (!pendingConflicts.length) {
+            statusKey = ""
+            status = "Refreshed: " + refreshAdded + " added, " + refreshReplaced + " replaced, " + refreshKept + " kept."
+        }
+    }
+    function close() { root.close() }
     }
 
     Shortcut {
@@ -460,6 +604,16 @@ BarWidget {
                     onClicked: root.invokeSync("discover")
                 }
                 NoteButton {
+                    visible: !root.noteOpen
+                    Layout.preferredWidth: Style.space(26)
+                    Layout.preferredHeight: Style.space(25)
+                    fontSize: Style.font.title * 1.15
+                    text: "󰑐"
+                    ToolTip.text: strings.t("refresh")
+                    enabled: !root.busy && root.host.trim().length > 0
+                    onClicked: root.invokeSync("refresh")
+                }
+                NoteButton {
                     Layout.preferredWidth: Style.space(26)
                     Layout.preferredHeight: Style.space(25)
                     fontSize: 15
@@ -477,6 +631,55 @@ BarWidget {
                     text: "×"
                     ToolTip.text: strings.t("close")
                     onClicked: root.close()
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                visible: !root.noteOpen && root.pendingConflicts.length > 0
+                radius: Style.spacing.labelGap
+                color: Commons.Color.menu.selectedBackground
+                border.width: 1
+                border.color: Commons.Color.accent
+                height: conflictCol.implicitHeight + Style.space(16)
+                Column {
+                    id: conflictCol
+                    anchors.fill: parent
+                    anchors.margins: Style.space(8)
+                    spacing: Style.space(6)
+                    Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Commons.Color.popups.text
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
+                        text: {
+                            if (!root.pendingConflicts.length) return ""
+                            var c = root.pendingConflicts[0]
+                            var title = String(c.local.text || "").split("\n")[0] || strings.t("new_note")
+                            var serverState = c.remote.deleted ? "Deleted on server" : root.formatTimestamp(c.remote.updated_at)
+                            return "Replace \"" + title + "\"? (" + root.pendingConflicts.length + " left)\nLocal: " + root.formatTimestamp(c.local.updated_at) + " | Server: " + serverState
+                        }
+                    }
+                    RowLayout {
+                        width: parent.width
+                        spacing: Style.space(6)
+                        NoteButton {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Style.space(26)
+                            fontSize: Style.font.caption
+                            text: strings.t("replace")
+                            onClicked: root.resolveConflict(true)
+                        }
+                        NoteButton {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Style.space(26)
+                            fontSize: Style.font.caption
+                            text: strings.t("keep_local")
+                            onClicked: root.resolveConflict(false)
+                        }
+                    }
                 }
             }
 

@@ -29,6 +29,7 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="ConnectButton" Content="Connect" Padding="12,2,12,7" ToolTip="Connect to Monote Server" IsEnabled="False" Click="Connect_Click"/>
           <Button Content="Discover" Padding="12,2,12,7" ToolTip="Discover Monote Server" Click="Discover_Click"/>
+          <Button Content="↻" Padding="10,2,10,7" ToolTip="Refresh notes from server" AutomationProperties.Name="Refresh notes from server" Click="Refresh_Click"/>
           <Button Content="＋" Padding="12,2,12,7" ToolTip="Add note" AutomationProperties.Name="Add note" Click="Add_Click"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
