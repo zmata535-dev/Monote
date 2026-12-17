@@ -586,14 +586,6 @@ public class ClientActivity extends Activity {
         return button;
     }
 
-    private JSONObject find(String id) {
-        for (int i = 0; i < notes.length(); i++) {
-            JSONObject n = notes.optJSONObject(i);
-            if (n != null && id.equals(n.optString("id"))) return n;
-        }
-        return null;
-    }
-
     private void applyColor(String id, int index) {
         JSONObject n = find(id);
         if (n == null) return;
