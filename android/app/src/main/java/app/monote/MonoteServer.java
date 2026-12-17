@@ -28,7 +28,7 @@ final class MonoteServer implements AutoCloseable {
         JSONObject result=new JSONObject();int code=200;
         if("GET".equals(method)&&"/v1/notes".equals(path)){result.put("app","monote");result.put("version",1);result.put("notes",NoteData.load(context));}
         else if("GET".equals(method)&&"/health".equals(path)){result.put("app","monote");result.put("status","ready");}
-        else if("POST".equals(method)&&"/v1/sync".equals(path)){byte[] body=read(in,length);JSONObject requestJson=new JSONObject(new String(body,StandardCharsets.UTF_8));JSONArray incoming=requestJson.optJSONArray("notes");if(incoming==null)incoming=new JSONArray();JSONArray authoritative=NoteData.syncClientSaved(context,incoming);result.put("app","monote");result.put("version",1);result.put("notes",authoritative);}
+        else if("POST".equals(method)&&"/v1/sync".equals(path)){byte[] body=read(in,length);JSONObject requestJson=new JSONObject(new String(body,StandardCharsets.UTF_8));JSONArray incoming=requestJson.optJSONArray("notes");if(incoming==null)incoming=new JSONArray();JSONArray authoritative=NoteData.queueClientPushes(context,incoming);result.put("app","monote");result.put("version",1);result.put("notes",authoritative);}
         else{code=404;result.put("error","not found");}
         byte[] data=result.toString().getBytes(StandardCharsets.UTF_8);OutputStream out=c.getOutputStream();String status=code==200?"OK":"Not Found";out.write(("HTTP/1.1 "+code+" "+status+"\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: "+data.length+"\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.write(data);out.flush();
     }catch(Exception ignored){}}

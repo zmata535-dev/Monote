@@ -12,11 +12,48 @@ import java.util.Map;
 import java.util.UUID;
 
 final class NoteData {
-    static final String PREFS="monote_data", KEY="notes";
+    static final String PREFS="monote_data", KEY="notes", PENDING_KEY="pending_pushes";
     static final String[] COLORS={"#3F536B","#554B68","#6A4855","#70533F","#696139","#3F6253","#555B63","#24272D","#6E737D","#6B5B1E","#223A5E","#254D32","#662B2B"};
     static final String[] COLOR_NAMES={"Blue","Lavender","Pink","Peach","Yellow","Mint","Gray","Black","Dark White","Dark Yellow","Dark Blue","Dark Green","Dark Red"};
     static JSONArray load(Context c){try{return new JSONArray(c.getSharedPreferences(PREFS,0).getString(KEY,"[]"));}catch(Exception e){return new JSONArray();}}
     static void save(Context c,JSONArray notes){c.getSharedPreferences(PREFS,0).edit().putString(KEY,notes.toString()).apply();}
+    static synchronized JSONArray loadPendingPushes(Context c){try{return new JSONArray(c.getSharedPreferences(PREFS,0).getString(PENDING_KEY,"[]"));}catch(Exception e){return new JSONArray();}}
+    static synchronized void savePendingPushes(Context c,JSONArray pushes){c.getSharedPreferences(PREFS,0).edit().putString(PENDING_KEY,pushes.toString()).apply();}
+    static synchronized JSONArray queueClientPushes(Context c,JSONArray incoming){
+        JSONArray current=load(c), pending=loadPendingPushes(c);
+        Map<String,JSONObject> byId=new HashMap<>();
+        for(int i=0;i<pending.length();i++){JSONObject p=pending.optJSONObject(i);if(p!=null){String id=p.optString("id","");if(!id.isEmpty())byId.put(id,p);}}
+        for(int i=0;i<incoming.length();i++){
+            JSONObject client=incoming.optJSONObject(i);if(client==null)continue;
+            String id=client.optString("id","");if(id.isEmpty())continue;
+            try{JSONObject copy=new JSONObject(client.toString());copy.put("received_at",now());byId.put(id,copy);}catch(Exception ignored){}
+        }
+        ArrayList<JSONObject> sorted=new ArrayList<>(byId.values());
+        Collections.sort(sorted,Comparator.comparingLong((JSONObject n)->n.optLong("received_at",0)).reversed());
+        JSONArray out=new JSONArray();for(JSONObject n:sorted)out.put(n);
+        savePendingPushes(c,out);
+        return current;
+    }
+    static synchronized JSONArray acceptPendingPush(Context c,String id){
+        JSONArray pending=loadPendingPushes(c), remaining=new JSONArray();
+        JSONObject accepted=null;
+        for(int i=0;i<pending.length();i++){
+            JSONObject p=pending.optJSONObject(i);if(p==null)continue;
+            if(accepted==null&&id.equals(p.optString("id","")))accepted=p;
+            else remaining.put(p);
+        }
+        savePendingPushes(c,remaining);
+        if(accepted!=null){accepted.remove("received_at");return syncClientSaved(c,new JSONArray().put(accepted));}
+        return load(c);
+    }
+    static synchronized void rejectPendingPush(Context c,String id){
+        JSONArray pending=loadPendingPushes(c), remaining=new JSONArray();
+        for(int i=0;i<pending.length();i++){
+            JSONObject p=pending.optJSONObject(i);if(p==null)continue;
+            if(!id.equals(p.optString("id","")))remaining.put(p);
+        }
+        savePendingPushes(c,remaining);
+    }
     static synchronized JSONArray mergeSaved(Context c,JSONArray incoming){JSONArray merged=merge(load(c),incoming);save(c,merged);return merged;}
     /** Clients may add new notes and push content, color, and marker metadata for non-deleted notes. */
     static synchronized JSONArray syncClientSaved(Context c,JSONArray incoming){

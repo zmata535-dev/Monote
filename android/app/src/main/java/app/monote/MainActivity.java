@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     private SwipeRefreshLayout swipe;
     private ScrollView pageScroll;
     private JSONArray notes;
+    private int lastPendingCount = -1;
     private String openNoteId;
     private boolean editingNote;
     private boolean colorPickerOpen;
@@ -46,6 +47,9 @@ public class MainActivity extends Activity {
         public void run() {
             if (share != null && share.isChecked()) {
                 showShareAddress();
+                if (openNoteId == null && NoteData.loadPendingPushes(MainActivity.this).length() != lastPendingCount) {
+                    render();
+                }
                 ui.postDelayed(this, 2500);
             }
         }
@@ -220,6 +224,83 @@ public class MainActivity extends Activity {
         add.setVisibility(detail ? View.GONE : View.VISIBLE);
         actionDock.setVisibility(detail ? View.VISIBLE : View.GONE);
         if (detail) { renderDetail(opened); return; }
+
+        JSONArray pending = NoteData.loadPendingPushes(this);
+        lastPendingCount = pending.length();
+        if (pending.length() > 0) {
+            TextView pushHeader = label("INCOMING PUSHES (" + pending.length() + ")", 12);
+            pushHeader.setTypeface(null, Typeface.BOLD);
+            pushHeader.setTextColor(ACCENT_COLOR);
+            pushHeader.setPadding(dp(2), dp(2), 0, dp(6));
+            list.addView(pushHeader);
+            for (int i = 0; i < pending.length(); i++) {
+                JSONObject pushed = pending.optJSONObject(i);
+                if (pushed == null) continue;
+                final String pushId = pushed.optString("id");
+                String pushText = pushed.optString("text");
+                String[] pushLines = pushText.split("\n", -1);
+                String pushColor = pushed.optString("color", NoteData.COLORS[1]);
+
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(10), dp(10), dp(10));
+                int bgColor;
+                try { bgColor = Color.parseColor(pushColor); }
+                catch (Exception ex) { bgColor = SURFACE_COLOR; }
+                row.setBackground(bordered(bgColor, 10, ACCENT_COLOR, 1));
+                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+                rp.setMargins(0, 0, 0, dp(8));
+                list.addView(row, rp);
+
+                LinearLayout info = new LinearLayout(this);
+                info.setOrientation(LinearLayout.VERTICAL);
+                TextView pTitle = label(pushLines.length > 0 && !pushLines[0].isEmpty() ? pushLines[0] : "New note", 15);
+                pTitle.setTypeface(null, Typeface.BOLD);
+                info.addView(pTitle);
+                String pBody = pushLines.length > 1 ? String.join("\n", Arrays.copyOfRange(pushLines, 1, Math.min(pushLines.length, 3))).trim() : "";
+                if (!pBody.isEmpty()) {
+                    TextView pExcerpt = label(pBody, 12);
+                    pExcerpt.setTextColor(Color.rgb(196, 203, 214));
+                    pExcerpt.setMaxLines(2);
+                    info.addView(pExcerpt);
+                }
+                String sender = pushed.optString("updated_by", "client");
+                TextView pMeta = label("From: " + (sender.isEmpty() ? "client" : sender), 11);
+                pMeta.setTextColor(TEXT_MUTED);
+                info.addView(pMeta);
+                row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+
+                TextView acceptBtn = new TextView(this);
+                acceptBtn.setText("✓");
+                acceptBtn.setTextSize(18);
+                acceptBtn.setTextColor(TEXT_PRIMARY);
+                acceptBtn.setGravity(Gravity.CENTER);
+                acceptBtn.setContentDescription("Accept push");
+                acceptBtn.setBackground(bordered(Color.rgb(37, 77, 50), 8, BUTTON_BORDER, 1));
+                acceptBtn.setOnClickListener(v -> {
+                    NoteData.acceptPendingPush(this, pushId);
+                    Toast.makeText(this, "Accepted pushed note", Toast.LENGTH_SHORT).show();
+                    render();
+                });
+                LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(dp(38), dp(38));
+                abp.setMargins(dp(8), 0, dp(6), 0);
+                row.addView(acceptBtn, abp);
+
+                TextView rejectBtn = new TextView(this);
+                rejectBtn.setText("✕");
+                rejectBtn.setTextSize(17);
+                rejectBtn.setTextColor(TEXT_PRIMARY);
+                rejectBtn.setGravity(Gravity.CENTER);
+                rejectBtn.setContentDescription("Reject push");
+                rejectBtn.setBackground(bordered(Color.rgb(102, 43, 43), 8, BUTTON_BORDER, 1));
+                rejectBtn.setOnClickListener(v -> {
+                    NoteData.rejectPendingPush(this, pushId);
+                    Toast.makeText(this, "Rejected pushed note", Toast.LENGTH_SHORT).show();
+                    render();
+                });
+                row.addView(rejectBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
+            }
+        }
 
         JSONArray visible = NoteData.visible(notes);
         if (visible.length() == 0) {
