@@ -3,9 +3,12 @@ package app.monote.client;
 import android.app.*;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.Editable;
 import android.text.SpannableString;
 import android.text.TextWatcher;
@@ -64,6 +67,10 @@ public class ClientActivity extends Activity {
         GradientDrawable d = rounded(color, radius);
         d.setStroke(dp(strokeDp), strokeColor);
         return d;
+    }
+    private Drawable materialSurface(int color, int radius, int strokeColor, int strokeDp) {
+        GradientDrawable content = bordered(color, radius, strokeColor, strokeDp);
+        return new RippleDrawable(ColorStateList.valueOf(Color.argb(70, 171, 199, 255)), content, null);
     }
 
     public void onCreate(Bundle b) {
@@ -130,23 +137,29 @@ public class ClientActivity extends Activity {
         serverRow.addView(host, hostParams);
 
         connectBtn = new Button(this);
-        connectBtn.setText("Connect");
+        connectBtn.setText("⇌");
+        connectBtn.setTextSize(17);
+        connectBtn.setContentDescription("Connect");
         connectBtn.setAllCaps(false);
-        connectBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        connectBtn.setPadding(0, 0, 0, 0);
+        connectBtn.setElevation(dp(2));
         connectBtn.setOnClickListener(v -> connectServer());
-        LinearLayout.LayoutParams connParams = new LinearLayout.LayoutParams(-2, -2);
+        LinearLayout.LayoutParams connParams = new LinearLayout.LayoutParams(dp(42), dp(40));
         connParams.setMargins(0, 0, dp(4), 0);
         serverRow.addView(connectBtn, connParams);
         updateConnectButton();
 
         Button discover = new Button(this);
-        discover.setText("Discover");
+        discover.setText("⌕");
+        discover.setTextSize(20);
+        discover.setContentDescription("Discover");
         discover.setTextColor(TEXT_PRIMARY);
-        discover.setBackground(bordered(BUTTON_BG, 8, BUTTON_BORDER, 1));
+        discover.setBackground(materialSurface(BUTTON_BG, 10, BUTTON_BORDER, 1));
+        discover.setElevation(dp(2));
         discover.setAllCaps(false);
-        discover.setPadding(dp(10), dp(6), dp(10), dp(6));
+        discover.setPadding(0, 0, 0, 0);
         discover.setOnClickListener(v -> discover());
-        serverRow.addView(discover, new LinearLayout.LayoutParams(-2, -2));
+        serverRow.addView(discover, new LinearLayout.LayoutParams(dp(42), dp(40)));
         link.addView(serverRow);
 
         status = label("Open a note to Push or Pull it from Monote Server.", 12);
@@ -158,7 +171,8 @@ public class ClientActivity extends Activity {
         add.setText("+");
         add.setTextSize(20);
         add.setTextColor(TEXT_PRIMARY);
-        add.setBackground(bordered(BUTTON_BG, 8, BUTTON_BORDER, 1));
+        add.setBackground(materialSurface(BUTTON_BG, 12, BUTTON_BORDER, 1));
+        add.setElevation(dp(2));
         add.setContentDescription("Add note");
         add.setAllCaps(false);
         add.setOnClickListener(v -> addNewNote());
@@ -190,7 +204,7 @@ public class ClientActivity extends Activity {
         boolean canConnect = !connecting && !current.isEmpty() && !current.equalsIgnoreCase(connectedHost);
         connectBtn.setEnabled(canConnect);
         connectBtn.setTextColor(canConnect ? TEXT_PRIMARY : TEXT_MUTED);
-        connectBtn.setBackground(bordered(canConnect ? BUTTON_BG : BUTTON_BG_DISABLED, 8,
+        connectBtn.setBackground(materialSurface(canConnect ? BUTTON_BG : BUTTON_BG_DISABLED, 10,
                 canConnect ? BUTTON_BORDER : BUTTON_BORDER_DISABLED, 1));
     }
 
@@ -481,12 +495,12 @@ public class ClientActivity extends Activity {
             card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
 
             if (note.optBoolean("pinned", false)) {
-                TextView pin = label("📌", 18);
+                TextView pin = label("★", 18);
                 pin.setTextColor(ACCENT_COLOR);
                 pin.setContentDescription("Pinned note");
                 card.addView(pin);
             } else if (note.optBoolean("marked", false)) {
-                TextView marker = label("★", 18);
+                TextView marker = label("⚑", 18);
                 marker.setTextColor(Color.rgb(255, 220, 120));
                 card.addView(marker);
             }
@@ -573,7 +587,7 @@ public class ClientActivity extends Activity {
         list.addView(detailSyncStatus, new LinearLayout.LayoutParams(-1, -2));
 
         actionDock.removeAllViews();
-        actionDock.addView(floatingButton("‹", "Back to notes", () -> {
+        actionDock.addView(floatingButton("←", "Back to notes", () -> {
             if (editingNote) saveCurrentEdit(id);
             editingNote = false;
             colorPickerOpen = false;
@@ -585,16 +599,16 @@ public class ClientActivity extends Activity {
             actionDock.addView(floatingButton("✕", "Cancel", () -> { editingNote = false; render(); }));
         } else {
             actionDock.addView(floatingButton("✎", "Edit", () -> { editingNote = true; render(); }));
-            actionDock.addView(floatingButton("📋", "Copy note", () -> copyNote(note.optString("text"))));
+            actionDock.addView(floatingButton("❐", "Copy note", () -> copyNote(note.optString("text"))));
         }
-        actionDock.addView(floatingButton("⬆", "Push note", () -> syncOpenNote(true)));
-        actionDock.addView(floatingButton("⬇", "Pull note", () -> syncOpenNote(false)));
-        actionDock.addView(floatingButton(note.optBoolean("pinned", false) ? "📍" : "📌", note.optBoolean("pinned", false) ? "Unpin note" : "Pin note", () -> togglePin(id)));
+        actionDock.addView(floatingButton("↑", "Push note", () -> syncOpenNote(true)));
+        actionDock.addView(floatingButton("↓", "Pull note", () -> syncOpenNote(false)));
+        actionDock.addView(floatingButton(note.optBoolean("pinned", false) ? "★" : "☆", note.optBoolean("pinned", false) ? "Unpin note" : "Pin note", () -> togglePin(id)));
         boolean hasMarker = note.has("marker_line") && !note.isNull("marker_line");
         actionDock.addView(floatingButton("⚑", "Mark line", () -> setMarker(id)));
         if (hasMarker) actionDock.addView(floatingButton("↧", "Go to mark", () -> goToMarker(id)));
-        actionDock.addView(floatingButton("🖌", "Choose note color", () -> { colorPickerOpen = !colorPickerOpen; render(); }));
-        actionDock.addView(floatingButton("🗑", "Delete", () -> remove(id)));
+        actionDock.addView(floatingButton("◐", "Choose note color", () -> { colorPickerOpen = !colorPickerOpen; render(); }));
+        actionDock.addView(floatingButton("⌫", "Delete", () -> remove(id)));
     }
 
     private void copyNote(String text) {
@@ -720,12 +734,13 @@ public class ClientActivity extends Activity {
         button.setTextSize(19);
         button.setTextColor(TEXT_PRIMARY);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(0, dp(2), 0, 0);
+        button.setPadding(0, 0, 0, 0);
         button.setContentDescription(description);
-        button.setBackground(bordered(BUTTON_BG, 10, BUTTON_BORDER, 1));
+        button.setBackground(materialSurface(BUTTON_BG, 21, BUTTON_BORDER, 1));
+        button.setElevation(dp(3));
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        lp.setMargins(dp(2), 0, dp(2), 0);
+        lp.setMargins(dp(3), 0, dp(3), 0);
         button.setLayoutParams(lp);
         return button;
     }

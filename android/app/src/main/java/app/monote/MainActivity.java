@@ -3,9 +3,12 @@ package app.monote;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.SpannableString;
 import android.text.style.BackgroundColorSpan;
 import android.os.*;
@@ -85,6 +88,10 @@ public class MainActivity extends Activity {
         d.setStroke(dp(strokeDp), strokeColor);
         return d;
     }
+    private Drawable materialSurface(int color, int radius, int strokeColor, int strokeDp) {
+        GradientDrawable content = bordered(color, radius, strokeColor, strokeDp);
+        return new RippleDrawable(ColorStateList.valueOf(Color.argb(70, 171, 199, 255)), content, null);
+    }
 
     private void build() {
         FrameLayout frame = new FrameLayout(this);
@@ -140,7 +147,8 @@ public class MainActivity extends Activity {
         add.setText("+");
         add.setTextSize(20);
         add.setTextColor(TEXT_PRIMARY);
-        add.setBackground(bordered(BUTTON_BG, 8, BUTTON_BORDER, 1));
+        add.setBackground(materialSurface(BUTTON_BG, 12, BUTTON_BORDER, 1));
+        add.setElevation(dp(2));
         add.setContentDescription("Add note");
         add.setAllCaps(false);
         add.setOnClickListener(v -> addNewNote());
@@ -276,7 +284,8 @@ public class MainActivity extends Activity {
                 acceptBtn.setTextColor(TEXT_PRIMARY);
                 acceptBtn.setGravity(Gravity.CENTER);
                 acceptBtn.setContentDescription("Accept push");
-                acceptBtn.setBackground(bordered(Color.rgb(37, 77, 50), 8, BUTTON_BORDER, 1));
+                acceptBtn.setBackground(materialSurface(Color.rgb(37, 77, 50), 19, BUTTON_BORDER, 1));
+                acceptBtn.setElevation(dp(2));
                 acceptBtn.setOnClickListener(v -> {
                     NoteData.acceptPendingPush(this, pushId);
                     Toast.makeText(this, "Accepted pushed note", Toast.LENGTH_SHORT).show();
@@ -292,7 +301,8 @@ public class MainActivity extends Activity {
                 rejectBtn.setTextColor(TEXT_PRIMARY);
                 rejectBtn.setGravity(Gravity.CENTER);
                 rejectBtn.setContentDescription("Reject push");
-                rejectBtn.setBackground(bordered(Color.rgb(102, 43, 43), 8, BUTTON_BORDER, 1));
+                rejectBtn.setBackground(materialSurface(Color.rgb(102, 43, 43), 19, BUTTON_BORDER, 1));
+                rejectBtn.setElevation(dp(2));
                 rejectBtn.setOnClickListener(v -> {
                     NoteData.rejectPendingPush(this, pushId);
                     Toast.makeText(this, "Rejected pushed note", Toast.LENGTH_SHORT).show();
@@ -348,12 +358,12 @@ public class MainActivity extends Activity {
             card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
 
             if (note.optBoolean("pinned", false)) {
-                TextView pin = label("📌", 18);
+                TextView pin = label("★", 18);
                 pin.setTextColor(ACCENT_COLOR);
                 pin.setContentDescription("Pinned note");
                 card.addView(pin);
             } else if (note.optBoolean("marked", false)) {
-                TextView marker = label("★", 18);
+                TextView marker = label("⚑", 18);
                 marker.setTextColor(Color.rgb(255, 220, 120));
                 card.addView(marker);
             }
@@ -434,7 +444,7 @@ public class MainActivity extends Activity {
         }
 
         actionDock.removeAllViews();
-        actionDock.addView(floatingButton("‹", "Back to notes", () -> {
+        actionDock.addView(floatingButton("←", "Back to notes", () -> {
             if (editingNote) saveCurrentEdit(id);
             editingNote = false;
             colorPickerOpen = false;
@@ -450,14 +460,14 @@ public class MainActivity extends Activity {
                 editingNote = true;
                 render();
             }));
-            actionDock.addView(floatingButton("📋", "Copy note", () -> copyNote(note.optString("text"))));
+            actionDock.addView(floatingButton("❐", "Copy note", () -> copyNote(note.optString("text"))));
         }
-        actionDock.addView(floatingButton(note.optBoolean("pinned", false) ? "📍" : "📌", note.optBoolean("pinned", false) ? "Unpin note" : "Pin note", () -> togglePin(id)));
+        actionDock.addView(floatingButton(note.optBoolean("pinned", false) ? "★" : "☆", note.optBoolean("pinned", false) ? "Unpin note" : "Pin note", () -> togglePin(id)));
         boolean hasMarker = note.has("marker_line") && !note.isNull("marker_line");
         actionDock.addView(floatingButton("⚑", "Mark line", () -> setMarker(id)));
         if (hasMarker) actionDock.addView(floatingButton("↧", "Go to mark", () -> goToMarker(id)));
-        actionDock.addView(floatingButton("🖌", "Choose note color", () -> { colorPickerOpen = !colorPickerOpen; render(); }));
-        actionDock.addView(floatingButton("🗑", "Delete", () -> remove(id)));
+        actionDock.addView(floatingButton("◐", "Choose note color", () -> { colorPickerOpen = !colorPickerOpen; render(); }));
+        actionDock.addView(floatingButton("⌫", "Delete", () -> remove(id)));
     }
 
     private void copyNote(String text) {
@@ -584,12 +594,13 @@ public class MainActivity extends Activity {
         button.setTextSize(19);
         button.setTextColor(TEXT_PRIMARY);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(0, dp(2), 0, 0);
+        button.setPadding(0, 0, 0, 0);
         button.setContentDescription(description);
-        button.setBackground(bordered(BUTTON_BG, 10, BUTTON_BORDER, 1));
+        button.setBackground(materialSurface(BUTTON_BG, 21, BUTTON_BORDER, 1));
+        button.setElevation(dp(3));
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        lp.setMargins(dp(2), 0, dp(2), 0);
+        lp.setMargins(dp(3), 0, dp(3), 0);
         button.setLayoutParams(lp);
         return button;
     }
