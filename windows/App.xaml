@@ -13,16 +13,38 @@
     <DropShadowEffect x:Key="PinGlyphShadow" Color="#000000" BlurRadius="5" ShadowDepth="2" Opacity="0.85" />
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="{StaticResource Foreground}" />
-      <Setter Property="Background" Value="#343743" />
-      <Setter Property="BorderBrush" Value="#484B57" />
+      <Setter Property="Background" Value="#161D2A" />
+      <Setter Property="BorderBrush" Value="#56688A" />
+      <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Padding" Value="12,7" />
       <Setter Property="Margin" Value="3,0" />
       <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Chrome" Property="Background" Value="#273650" />
+                <Setter TargetName="Chrome" Property="BorderBrush" Value="#ABC7FF" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Chrome" Property="Background" Value="#111620" />
+                <Setter TargetName="Chrome" Property="BorderBrush" Value="#2B3547" />
+                <Setter Property="Foreground" Value="#6F7685" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="TextBox">
       <Setter Property="Foreground" Value="{StaticResource Foreground}" />
-      <Setter Property="Background" Value="{StaticResource Surface}" />
-      <Setter Property="BorderBrush" Value="#454853" />
+      <Setter Property="Background" Value="#161D2A" />
+      <Setter Property="BorderBrush" Value="#56688A" />
       <Setter Property="Padding" Value="9,7" />
       <Setter Property="CaretBrush" Value="{StaticResource Foreground}" />
     </Style>

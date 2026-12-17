@@ -16,6 +16,7 @@ BarWidget {
     property bool popupOpen: false
     property bool noteOpen: false
     property bool editingNote: false
+    property bool hostEditing: false
     property bool inputYielded: true
     property bool colorPickerOpen: false
     property string editOriginal: ""
@@ -24,20 +25,34 @@ BarWidget {
     property var notes: []
     property int selectedIndex: 0
     property string host: ""
+    property string connectedHost: ""
+    property int port: 45455
     property string status: ""
     property string statusKey: ""
     property string statusArg: ""
     property bool busy: false
-    readonly property real toolbarButtonHeight: Style.space(40)
-    readonly property real toolbarGlyphSize: Style.font.title * 1.25
-    readonly property var palette: ["#3F536B", "#554B68", "#6A4855", "#70533F", "#696139", "#3F6253", "#555B63", "#24272D"]
-    readonly property var paletteNames: ["Blue", "Lavender", "Pink", "Peach", "Yellow", "Mint", "Gray", "Black"]
+    readonly property real toolbarButtonHeight: Style.space(28)
+    readonly property real toolbarGlyphSize: Style.font.title * 1.15
+    readonly property var palette: ["#24272D", "#555B63", "#332226", "#662B2B", "#70533F", "#6B5B1E", "#696139", "#254D32", "#3F6253", "#223A5E", "#3F536B", "#554B68", "#5A3842"]
+    readonly property var paletteNames: ["Charcoal", "Iron", "Raisin", "Burgundy", "Umber", "Ochre", "Olive", "Forest", "Sage", "Navy", "Steel", "Purple", "Wine"]
     readonly property string dataDir: Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")
     readonly property string storagePath: dataDir + "/Monote/notes.json"
     readonly property string settingsPath: dataDir + "/Monote/settings.json"
     readonly property string helperPath: Qt.resolvedUrl("sync_helper.py").toString().replace("file://", "")
 
     Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+    component NoteButton: Button {
+        horizontalPadding: 0
+        verticalPadding: 0
+        background: Rectangle {
+            radius: 8
+            antialiasing: true
+            color: !parent.enabled ? "#111620" : (parent.hovered || parent.selected ? "#273650" : "#161d2a")
+            border.width: 1
+            border.color: !parent.enabled ? "#2b3547" : (parent.hovered || parent.selected ? "#abc7ff" : "#56688a")
+        }
+    }
 
     function setStatus(key, arg) {
         statusKey = key
@@ -52,7 +67,7 @@ BarWidget {
         notesSaveTimer.stop()
         notesFile.setText(JSON.stringify(notes, null, 2) + "\n")
     }
-    function saveSettings() { settingsFile.setText(JSON.stringify({ ip: host, port: 45455 }, null, 2) + "\n") }
+    function saveSettings() { settingsFile.setText(JSON.stringify({ ip: host, port: port }, null, 2) + "\n") }
     function currentNote() { return notes.length && selectedIndex >= 0 && selectedIndex < notes.length ? notes[selectedIndex] : null }
     function syncEditorText() {
         var text = currentNote() ? String(currentNote().text || "") : ""
@@ -116,6 +131,7 @@ BarWidget {
     function backToNotes() {
         if (editingNote) saveNotes()
         setEditMode(false)
+        hostEditing = false
         noteOpen = false
         editOriginal = ""
         colorPickerOpen = false
@@ -162,21 +178,28 @@ BarWidget {
         colorPickerOpen = false
         setStatus("status.deleted_local")
     }
+    function copyCurrentNote() {
+        var note = currentNote()
+        if (!note) return
+        Quickshell.execDetached(["bash", "-c", "printf '%s' \"$1\" | wl-copy", "monote-copy", String(note.text || "")])
+        setStatus("status.copied")
+    }
     function invokeSync(mode) {
         if (busy) { setStatus("status.busy"); return }
         var note = currentNote()
+        var needsNote = mode === "push" || mode === "pull"
         if (mode !== "discover" && !host.trim()) { setStatus("status.enter_server"); return }
-        if (mode !== "discover" && !note) { setStatus("status.select_note"); return }
+        if (needsNote && !note) { setStatus("status.select_note"); return }
         if (note) saveNotes()
         busy = true
-        setStatus(mode === "discover" ? "status.searching" : (mode === "push" ? "status.pushing" : "status.pulling"))
+        setStatus(mode === "discover" ? "status.searching" : (mode === "connect" ? "status.connecting" : (mode === "push" ? "status.pushing" : "status.pulling")))
         var args = ["python3", helperPath, mode]
         syncProcess.payload = ""
         syncProcess.stdinEnabled = mode === "push"
         if (mode !== "discover") {
-            args.push(host.trim(), "45455")
+            args.push(host.trim(), String(port))
             if (mode === "push") syncProcess.payload = JSON.stringify(note)
-            else args.push(note.id)
+            else if (mode === "pull") args.push(note.id)
         }
         syncProcess.command = args
         syncProcess.running = true
@@ -191,9 +214,18 @@ BarWidget {
         }
         if (result.mode === "discover") {
             host = result.ip
+            connectedHost = result.ip.trim()
+            port = (typeof result.port === "number" && result.port >= 1 && result.port <= 65535) ? Math.floor(result.port) : 45455
             syncHostInput()
             saveSettings()
             setStatus("status.found", result.device + " at " + result.ip)
+        } else if (result.mode === "connect") {
+            host = host.trim()
+            connectedHost = host
+            hostEditing = false
+            syncHostInput()
+            saveSettings()
+            setStatus("status.connected", host)
         } else if (result.mode === "push") {
             var canonical = (result.notes || []).find(function(item) { return item.id === result.id })
             if (!canonical) {
@@ -242,6 +274,7 @@ BarWidget {
     function close() {
         if (editingNote) saveNotes()
         setEditMode(false)
+        hostEditing = false
         noteOpen = false
         popupOpen = false
         colorPickerOpen = false
@@ -303,6 +336,8 @@ BarWidget {
                 }
                 root.notes = Array.isArray(result.notes) ? result.notes.filter(function(note) { return note && !note.deleted }) : []
                 root.host = result.settings && typeof result.settings.ip === "string" ? result.settings.ip : ""
+                root.connectedHost = root.host.trim()
+                root.port = result.settings && typeof result.settings.port === "number" && result.settings.port >= 1 && result.settings.port <= 65535 ? Math.floor(result.settings.port) : 45455
                 root.syncHostInput()
                 if (root.notes.length) root.selectedIndex = 0
                 root.syncEditorText()
@@ -344,8 +379,8 @@ BarWidget {
         bar: root.bar
         owner: popupOwner
         open: root.popupOpen
-        focusTarget: root.noteOpen && root.editingNote && !root.inputYielded ? editor : null
-        yielding: !root.editingNote || root.inputYielded
+        focusTarget: !root.noteOpen && root.hostEditing ? hostInput : (root.noteOpen && root.editingNote && !root.inputYielded ? editor : null)
+        yielding: (!root.noteOpen && !root.hostEditing) || (root.noteOpen && (!root.editingNote || root.inputYielded))
         padding: 2
         contentWidth: popup.fittedContentWidth(Style.space(430))
         contentHeight: popup.fittedContentHeight(content.implicitHeight)
@@ -396,39 +431,49 @@ BarWidget {
                     placeholderText: strings.t("server.short_placeholder")
                     text: root.host
                     onTextEdited: root.host = text
-                    onEditingFinished: root.saveSettings()
+                    onEditingFinished: { root.hostEditing = false; root.saveSettings() }
+                    TapHandler {
+                        onPressedChanged: if (pressed) {
+                            root.hostEditing = true
+                            Qt.callLater(function() { hostInput.forceActiveFocus() })
+                        }
+                    }
                 }
-                Button {
+                NoteButton {
                     visible: !root.noteOpen
-                    Layout.preferredWidth: Style.space(34)
-                    Layout.preferredHeight: Style.space(36)
-                    horizontalPadding: 0
-                    verticalPadding: 2
-                    fontSize: Style.font.title * 1.7
+                    Layout.preferredWidth: Style.space(26)
+                    Layout.preferredHeight: Style.space(25)
+                    fontSize: Style.font.title * 1.15
+                    text: "󰌷"
+                    ToolTip.text: strings.t("connect")
+                    enabled: !root.busy && root.host.trim().length > 0 && root.host.trim() !== root.connectedHost
+                    onClicked: root.invokeSync("connect")
+                }
+                NoteButton {
+                    visible: !root.noteOpen
+                    Layout.preferredWidth: Style.space(26)
+                    Layout.preferredHeight: Style.space(25)
+                    fontSize: Style.font.title * 1.6
                     text: "⌕"
                     ToolTip.text: strings.t("discover")
                     enabled: !root.busy
                     onClicked: root.invokeSync("discover")
                 }
-                Button {
-                    Layout.preferredWidth: Style.space(34)
-                    Layout.preferredHeight: Style.space(36)
-                    horizontalPadding: 0
-                    verticalPadding: 2
-                    fontSize: Style.font.title * 1.7
+                NoteButton {
+                    Layout.preferredWidth: Style.space(26)
+                    Layout.preferredHeight: Style.space(25)
+                    fontSize: 15
                     text: "+"
                     visible: !root.noteOpen
                     ToolTip.text: strings.t("add_note")
                     onClicked: root.addNote()
                 }
-                Button {
+                NoteButton {
                     visible: !root.noteOpen
                     Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                    Layout.preferredWidth: Style.space(34)
-                    Layout.preferredHeight: Style.space(36)
-                    horizontalPadding: 0
-                    verticalPadding: 2
-                    fontSize: Style.font.title * 1.7
+                    Layout.preferredWidth: Style.space(26)
+                    Layout.preferredHeight: Style.space(25)
+                    fontSize: 12
                     text: "×"
                     ToolTip.text: strings.t("close")
                     onClicked: root.close()
@@ -547,24 +592,20 @@ BarWidget {
                 width: parent.width
                 visible: root.noteOpen
                 Layout.topMargin: Style.space(2)
-                spacing: Style.space(2)
-                Button {
+                spacing: Style.space(3)
+                NoteButton {
                     Layout.fillWidth: true
-                    Layout.minimumWidth: Style.space(32)
+                    Layout.minimumWidth: Style.space(28)
                     Layout.preferredHeight: root.toolbarButtonHeight
-                    horizontalPadding: 0
-                    verticalPadding: 2
                     fontSize: root.toolbarGlyphSize
                     text: "󰁍"
                     ToolTip.text: strings.t("back")
                     onClicked: root.backToNotes()
                 }
-                Button {
+                NoteButton {
                     Layout.fillWidth: true
-                    Layout.minimumWidth: Style.space(32)
+                    Layout.minimumWidth: Style.space(28)
                     Layout.preferredHeight: root.toolbarButtonHeight
-                    horizontalPadding: 0
-                    verticalPadding: 2
                     fontSize: root.toolbarGlyphSize
                     text: root.editingNote ? "󰄬" : "󰏫"
                     ToolTip.text: root.editingNote ? strings.t("save") : strings.t("edit")
@@ -580,12 +621,10 @@ BarWidget {
                         }
                     }
                 }
-                Button {
+                NoteButton {
                     Layout.fillWidth: true
-                    Layout.minimumWidth: Style.space(32)
+                    Layout.minimumWidth: Style.space(28)
                     Layout.preferredHeight: root.toolbarButtonHeight
-                    horizontalPadding: 0
-                    verticalPadding: 2
                     fontSize: root.toolbarGlyphSize
                     text: "󰜺"
                     ToolTip.text: strings.t("cancel")
@@ -603,14 +642,23 @@ BarWidget {
                         root.saveNotes()
                     }
                 }
-                Button { Layout.fillWidth: true; Layout.minimumWidth: Style.space(32); Layout.preferredHeight: root.toolbarButtonHeight; horizontalPadding: 0; verticalPadding: 2; fontSize: root.toolbarGlyphSize; text: "󰕒"; ToolTip.text: strings.t("push"); enabled: !root.busy && !!root.currentNote(); onClicked: root.invokeSync("push") }
-                Button { Layout.fillWidth: true; Layout.minimumWidth: Style.space(32); Layout.preferredHeight: root.toolbarButtonHeight; horizontalPadding: 0; verticalPadding: 2; fontSize: root.toolbarGlyphSize; text: "󰇚"; ToolTip.text: strings.t("pull"); enabled: !root.busy && !!root.currentNote(); onClicked: root.invokeSync("pull") }
-                Button {
+                NoteButton {
                     Layout.fillWidth: true
-                    Layout.minimumWidth: Style.space(32)
+                    Layout.minimumWidth: Style.space(28)
                     Layout.preferredHeight: root.toolbarButtonHeight
-                    horizontalPadding: 0
-                    verticalPadding: 2
+                    fontSize: root.toolbarGlyphSize
+                    text: "󰆏"
+                    ToolTip.text: strings.t("copy")
+                    visible: !root.editingNote
+                    enabled: !!root.currentNote()
+                    onClicked: root.copyCurrentNote()
+                }
+                NoteButton { Layout.fillWidth: true; Layout.minimumWidth: Style.space(28); Layout.preferredHeight: root.toolbarButtonHeight; fontSize: root.toolbarGlyphSize; text: "󰕒"; ToolTip.text: strings.t("push"); enabled: !root.busy && !!root.currentNote(); onClicked: root.invokeSync("push") }
+                NoteButton { Layout.fillWidth: true; Layout.minimumWidth: Style.space(28); Layout.preferredHeight: root.toolbarButtonHeight; fontSize: root.toolbarGlyphSize; text: "󰇚"; ToolTip.text: strings.t("pull"); enabled: !root.busy && !!root.currentNote(); onClicked: root.invokeSync("pull") }
+                NoteButton {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Style.space(28)
+                    Layout.preferredHeight: root.toolbarButtonHeight
                     fontSize: root.toolbarGlyphSize
                     text: "󰃀"
                     ToolTip.text: strings.t("mark_line")
@@ -625,12 +673,10 @@ BarWidget {
                         root.setStatus("status.marker_set", note.marker_line + 1)
                     }
                 }
-                Button {
+                NoteButton {
                     Layout.fillWidth: true
-                    Layout.minimumWidth: Style.space(32)
+                    Layout.minimumWidth: Style.space(28)
                     Layout.preferredHeight: root.toolbarButtonHeight
-                    horizontalPadding: 0
-                    verticalPadding: 2
                     fontSize: root.toolbarGlyphSize
                     text: "↧"
                     ToolTip.text: strings.t("goto_mark")
@@ -648,15 +694,13 @@ BarWidget {
                         Qt.callLater(function() { editorFlickable.ensureVisible(editor.cursorRectangle) })
                     }
                 }
-                Button { Layout.fillWidth: true; Layout.minimumWidth: Style.space(32); Layout.preferredHeight: root.toolbarButtonHeight; horizontalPadding: 0; verticalPadding: 2; fontSize: root.toolbarGlyphSize; text: "\u{F03D8}"; ToolTip.text: strings.t("color"); onClicked: root.colorPickerOpen = !root.colorPickerOpen }
-                Button { Layout.fillWidth: true; Layout.minimumWidth: Style.space(32); Layout.preferredHeight: root.toolbarButtonHeight; horizontalPadding: 0; verticalPadding: 2; fontSize: root.toolbarGlyphSize; text: root.currentNote() && root.currentNote().pinned === true ? "󰐄" : "󰐃"; selected: !!root.currentNote() && root.currentNote().pinned === true; ToolTip.text: root.currentNote() && root.currentNote().pinned === true ? strings.t("unpin") : strings.t("pin"); onClicked: root.toggleCurrentPin() }
-                Button { Layout.fillWidth: true; Layout.minimumWidth: Style.space(32); Layout.preferredHeight: root.toolbarButtonHeight; horizontalPadding: 0; verticalPadding: 2; fontSize: root.toolbarGlyphSize; text: "󰆴"; ToolTip.text: strings.t("delete"); enabled: !!root.currentNote(); onClicked: root.deleteCurrent() }
-                Button {
+                NoteButton { Layout.fillWidth: true; Layout.minimumWidth: Style.space(28); Layout.preferredHeight: root.toolbarButtonHeight; fontSize: root.toolbarGlyphSize; text: "\u{F03D8}"; ToolTip.text: strings.t("color"); onClicked: root.colorPickerOpen = !root.colorPickerOpen }
+                NoteButton { Layout.fillWidth: true; Layout.minimumWidth: Style.space(28); Layout.preferredHeight: root.toolbarButtonHeight; fontSize: root.toolbarGlyphSize; text: root.currentNote() && root.currentNote().pinned === true ? "󰐄" : "󰐃"; selected: !!root.currentNote() && root.currentNote().pinned === true; ToolTip.text: root.currentNote() && root.currentNote().pinned === true ? strings.t("unpin") : strings.t("pin"); onClicked: root.toggleCurrentPin() }
+                NoteButton { Layout.fillWidth: true; Layout.minimumWidth: Style.space(28); Layout.preferredHeight: root.toolbarButtonHeight; fontSize: root.toolbarGlyphSize; text: "󰆴"; ToolTip.text: strings.t("delete"); enabled: !!root.currentNote(); onClicked: root.deleteCurrent() }
+                NoteButton {
                     Layout.fillWidth: true
-                    Layout.minimumWidth: Style.space(32)
+                    Layout.minimumWidth: Style.space(28)
                     Layout.preferredHeight: root.toolbarButtonHeight
-                    horizontalPadding: 0
-                    verticalPadding: 2
                     fontSize: root.toolbarGlyphSize
                     text: "󰅙"
                     ToolTip.text: strings.t("close")
@@ -821,7 +865,10 @@ BarWidget {
                 }
             }
             HoverHandler {
-                onHoveredChanged: if (root.editingNote) root.inputYielded = !hovered
+                onHoveredChanged: {
+                    if (root.editingNote) root.inputYielded = !hovered
+                    if (!hovered) root.hostEditing = false
+                }
             }
         }
     }

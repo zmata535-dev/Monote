@@ -13,12 +13,12 @@ import java.util.UUID;
 
 final class NoteData {
     static final String PREFS="monote_data", KEY="notes";
-    static final String[] COLORS={"#3F536B","#554B68","#6A4855","#70533F","#696139","#3F6253","#555B63","#24272D"};
-    static final String[] COLOR_NAMES={"Blue","Lavender","Pink","Peach","Yellow","Mint","Gray","Black"};
+    static final String[] COLORS={"#3F536B","#554B68","#6A4855","#70533F","#696139","#3F6253","#555B63","#24272D","#6E737D","#6B5B1E","#223A5E","#254D32","#662B2B"};
+    static final String[] COLOR_NAMES={"Blue","Lavender","Pink","Peach","Yellow","Mint","Gray","Black","Dark White","Dark Yellow","Dark Blue","Dark Green","Dark Red"};
     static JSONArray load(Context c){try{return new JSONArray(c.getSharedPreferences(PREFS,0).getString(KEY,"[]"));}catch(Exception e){return new JSONArray();}}
     static void save(Context c,JSONArray notes){c.getSharedPreferences(PREFS,0).edit().putString(KEY,notes.toString()).apply();}
     static synchronized JSONArray mergeSaved(Context c,JSONArray incoming){JSONArray merged=merge(load(c),incoming);save(c,merged);return merged;}
-    /** Clients may add new notes and sync marker metadata; the server retains note content authority. */
+    /** Clients may add new notes and push content, color, and marker metadata for non-deleted notes. */
     static synchronized JSONArray syncClientSaved(Context c,JSONArray incoming){
         JSONArray current=load(c), additions=new JSONArray();
         Map<String,Integer> positions=new HashMap<>();
@@ -29,9 +29,17 @@ final class NoteData {
             Integer position=positions.get(id);
             if(position==null){positions.put(id,current.length()+additions.length());additions.put(client);continue;}
             if(position>=current.length())continue;
-            JSONObject old=current.optJSONObject(position);if(old==null)continue;
+            JSONObject old=current.optJSONObject(position);if(old==null||old.optBoolean("deleted",false))continue;
             try{
                 JSONObject updated=new JSONObject(old.toString());boolean changed=false;
+                if(client.has("text")){
+                    String nextText=client.optString("text","");
+                    if(!nextText.equals(updated.optString("text",""))){updated.put("text",nextText);changed=true;}
+                }
+                if(client.has("color")){
+                    String nextColor=client.optString("color","");
+                    if(!nextColor.isEmpty()&&!nextColor.equals(updated.optString("color",""))){updated.put("color",nextColor);changed=true;}
+                }
                 if(client.has("marker_line")){
                     Object value=client.opt("marker_line");Object previous=updated.opt("marker_line");
                     if(value==JSONObject.NULL){if(updated.has("marker_line")){updated.remove("marker_line");changed=true;}}

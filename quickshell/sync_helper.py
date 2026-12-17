@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Small standard-library LAN client used by the Monote Quickshell widget."""
+import concurrent.futures
 import json
 import ipaddress
 import os
 import re
 import socket
+import subprocess
 import sys
 import time
 import urllib.error
@@ -73,6 +75,76 @@ def packet(notes, settings):
             "settings": settings if isinstance(settings, dict) else {}}
 
 
+def _local_subnets():
+    """Return local non-loopback IPv4 networks (capped to /24) and own IPs."""
+    networks = []
+    own_ips = set()
+    try:
+        out = subprocess.check_output(["ip", "-4", "-o", "addr", "show", "up"], text=True, timeout=1.5)
+        for line in out.splitlines():
+            match = re.search(r"\binet\s+(\d+\.\d+\.\d+\.\d+)/(\d+)", line)
+            if not match:
+                continue
+            ip_str, prefix = match.group(1), int(match.group(2))
+            addr = ipaddress.IPv4Address(ip_str)
+            if addr.is_loopback:
+                continue
+            own_ips.add(ip_str)
+            net = ipaddress.IPv4Network(f"{ip_str}/{max(prefix, 24)}", strict=False)
+            if net not in networks:
+                networks.append(net)
+    except Exception:
+        pass
+    return networks, own_ips
+
+
+def _check_health(ip, port=DEFAULT_HTTP_PORT, timeout=0.35):
+    """Return Monote Server info if ip:port responds to /health, else None."""
+    try:
+        with socket.create_connection((ip, port), timeout=timeout):
+            pass
+        req = urllib.request.Request(f"http://{ip}:{port}/health", method="GET")
+        with urllib.request.urlopen(req, timeout=1.2) as response:
+            raw = response.read(4096)
+        info = json.loads(raw.decode("utf-8"))
+        if info.get("app") == "monote":
+            return {"ip": ip, "port": port, "device": str(info.get("device", "Monote Server"))[:128]}
+    except Exception:
+        return None
+    return None
+
+
+def _probe_lan():
+    """Fallback active /health probe when UDP 45454 broadcasts are blocked (e.g. ufw)."""
+    _, settings_path = paths()
+    saved = read_json(settings_path, {})
+    saved_ip = saved.get("ip", "").strip() if isinstance(saved, dict) else ""
+    if saved_ip:
+        hit = _check_health(saved_ip, timeout=0.6)
+        if hit:
+            return hit
+
+    networks, own_ips = _local_subnets()
+    candidates = []
+    for net in networks[:3]:
+        for host in net.hosts():
+            ip_str = str(host)
+            if ip_str not in own_ips and ip_str != saved_ip:
+                candidates.append(ip_str)
+    if not candidates:
+        return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=64) as pool:
+        futures = [pool.submit(_check_health, ip) for ip in candidates]
+        for future in concurrent.futures.as_completed(futures):
+            hit = future.result()
+            if hit:
+                for pending in futures:
+                    pending.cancel()
+                return hit
+    return None
+
+
 def discover():
     found = None
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -81,7 +153,7 @@ def discover():
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
         sock.bind(("", DISCOVERY_PORT))
         sock.settimeout(0.35)
-        until = time.monotonic() + 4.5
+        until = time.monotonic() + 2.2
         while time.monotonic() < until:
             try:
                 data, address = sock.recvfrom(8192)
@@ -92,9 +164,17 @@ def discover():
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
             if beacon.get("app") == "monote" and beacon.get("kind") == "host":
-                found = {"ip": address[0], "port": int(beacon.get("port", DEFAULT_HTTP_PORT)),
+                try:
+                    port = int(beacon.get("port", DEFAULT_HTTP_PORT))
+                except (TypeError, ValueError):
+                    port = DEFAULT_HTTP_PORT
+                if not 1 <= port <= 65535:
+                    port = DEFAULT_HTTP_PORT
+                found = {"ip": address[0], "port": port,
                          "device": str(beacon.get("device", "Monote Server"))[:128]}
                 break
+    if not found:
+        found = _probe_lan()
     if not found:
         raise RuntimeError("No Monote Server found on this network.")
     return {"mode": "discover", "ok": True, **found}
@@ -150,9 +230,12 @@ def run(args):
     mode = args[0]
     if mode == "discover":
         return discover()
-    if mode not in ("pull", "push") or len(args) < 3:
+    if mode not in ("connect", "pull", "push") or len(args) < 3:
         raise ValueError("Invalid Monote sync operation.")
     host, port = args[1], args[2]
+    if mode == "connect":
+        notes = safe_notes(request(host, port))
+        return {"ok": True, "mode": mode, "host": host, "count": len(notes)}
     if mode == "pull":
         if len(args) < 4:
             raise ValueError("A note ID is required for Pull.")

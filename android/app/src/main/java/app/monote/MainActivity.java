@@ -20,6 +20,8 @@ import java.util.*;
 public class MainActivity extends Activity {
     private static final int BG_COLOR = Color.rgb(25, 27, 34);
     private static final int SURFACE_COLOR = Color.rgb(36, 39, 49);
+    private static final int BUTTON_BG = Color.rgb(22, 29, 42);
+    private static final int BUTTON_BORDER = Color.rgb(86, 104, 138);
     private static final int BORDER_COLOR = Color.rgb(72, 75, 87);
     private static final int TEXT_PRIMARY = Color.rgb(241, 243, 247);
     private static final int TEXT_BODY = Color.rgb(211, 211, 211);
@@ -134,7 +136,7 @@ public class MainActivity extends Activity {
         add.setText("+");
         add.setTextSize(20);
         add.setTextColor(TEXT_PRIMARY);
-        add.setBackground(bordered(SURFACE_COLOR, 10, BORDER_COLOR, 1));
+        add.setBackground(bordered(BUTTON_BG, 8, BUTTON_BORDER, 1));
         add.setContentDescription("Add note");
         add.setAllCaps(false);
         add.setOnClickListener(v -> addNewNote());
@@ -252,6 +254,7 @@ public class MainActivity extends Activity {
                 render();
                 pageScroll.post(() -> pageScroll.scrollTo(0, 0));
             });
+            card.setOnLongClickListener(v -> { copyNote(body); return true; });
             TextView heading = label(lines.length > 0 && !lines[0].isEmpty() ? lines[0] : "New note", 16);
             heading.setTextColor(TEXT_PRIMARY);
             heading.setTypeface(null, Typeface.BOLD);
@@ -366,13 +369,22 @@ public class MainActivity extends Activity {
                 editingNote = true;
                 render();
             }));
+            actionDock.addView(floatingButton("📋", "Copy note", () -> copyNote(note.optString("text"))));
         }
         actionDock.addView(floatingButton(note.optBoolean("pinned", false) ? "📍" : "📌", note.optBoolean("pinned", false) ? "Unpin note" : "Pin note", () -> togglePin(id)));
         boolean hasMarker = note.has("marker_line") && !note.isNull("marker_line");
         actionDock.addView(floatingButton("⚑", "Mark line", () -> setMarker(id)));
         if (hasMarker) actionDock.addView(floatingButton("↧", "Go to mark", () -> goToMarker(id)));
-        actionDock.addView(floatingButton("●", "Choose note color", () -> { colorPickerOpen = !colorPickerOpen; render(); }));
-        actionDock.addView(floatingButton("⌫", "Delete", () -> remove(id)));
+        actionDock.addView(floatingButton("🖌", "Choose note color", () -> { colorPickerOpen = !colorPickerOpen; render(); }));
+        actionDock.addView(floatingButton("🗑", "Delete", () -> remove(id)));
+    }
+
+    private void copyNote(String text) {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Monote", text == null ? "" : text));
+            Toast.makeText(this, "Copied note to clipboard", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void addNewNote() {
@@ -493,7 +505,7 @@ public class MainActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setPadding(0, dp(2), 0, 0);
         button.setContentDescription(description);
-        button.setBackground(bordered(Color.rgb(52, 55, 67), 22, BORDER_COLOR, 1));
+        button.setBackground(bordered(BUTTON_BG, 10, BUTTON_BORDER, 1));
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
         lp.setMargins(dp(2), 0, dp(2), 0);

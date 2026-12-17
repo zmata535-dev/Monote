@@ -1,10 +1,14 @@
 package app.monote.client;
 
 import android.app.*;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
 import android.text.SpannableString;
+import android.text.TextWatcher;
 import android.text.style.BackgroundColorSpan;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -17,6 +21,10 @@ import java.util.Arrays;
 public class ClientActivity extends Activity {
     private static final int BG_COLOR = Color.rgb(25, 27, 34);
     private static final int SURFACE_COLOR = Color.rgb(36, 39, 49);
+    private static final int BUTTON_BG = Color.rgb(22, 29, 42);
+    private static final int BUTTON_BG_DISABLED = Color.rgb(17, 22, 32);
+    private static final int BUTTON_BORDER = Color.rgb(86, 104, 138);
+    private static final int BUTTON_BORDER_DISABLED = Color.rgb(43, 53, 71);
     private static final int BORDER_COLOR = Color.rgb(72, 75, 87);
     private static final int TEXT_PRIMARY = Color.rgb(241, 243, 247);
     private static final int TEXT_BODY = Color.rgb(211, 211, 211);
@@ -27,11 +35,13 @@ public class ClientActivity extends Activity {
     private EditText host, detailEditor;
     private TextView status, title, caption, detailBody, detailSyncStatus;
     private View linkPanel;
-    private Button add;
+    private Button add, connectBtn;
     private SwipeRefreshLayout swipe;
     private ScrollView pageScroll;
     private JSONArray notes;
     private String openNoteId;
+    private String connectedHost = "";
+    private boolean connecting;
     private boolean editingNote;
     private boolean colorPickerOpen;
 
@@ -106,17 +116,34 @@ public class ClientActivity extends Activity {
         host.setHint("Server IP");
         host.setHintTextColor(TEXT_MUTED);
         host.setTextColor(TEXT_PRIMARY);
-        host.setText(getPreferences(0).getString("host_ip", ""));
+        String savedIp = getPreferences(0).getString("host_ip", "");
+        connectedHost = savedIp.trim();
+        host.setText(savedIp);
+        host.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            public void afterTextChanged(Editable s) { updateConnectButton(); }
+        });
         LinearLayout.LayoutParams hostParams = new LinearLayout.LayoutParams(0, -2, 1);
         hostParams.setMargins(dp(8), 0, dp(6), 0);
         serverRow.addView(host, hostParams);
 
+        connectBtn = new Button(this);
+        connectBtn.setText("Connect");
+        connectBtn.setAllCaps(false);
+        connectBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        connectBtn.setOnClickListener(v -> connectServer());
+        LinearLayout.LayoutParams connParams = new LinearLayout.LayoutParams(-2, -2);
+        connParams.setMargins(0, 0, dp(4), 0);
+        serverRow.addView(connectBtn, connParams);
+        updateConnectButton();
+
         Button discover = new Button(this);
         discover.setText("Discover");
         discover.setTextColor(TEXT_PRIMARY);
-        discover.setBackground(bordered(Color.rgb(52, 55, 67), 8, BORDER_COLOR, 1));
+        discover.setBackground(bordered(BUTTON_BG, 8, BUTTON_BORDER, 1));
         discover.setAllCaps(false);
-        discover.setPadding(dp(12), dp(6), dp(12), dp(6));
+        discover.setPadding(dp(10), dp(6), dp(10), dp(6));
         discover.setOnClickListener(v -> discover());
         serverRow.addView(discover, new LinearLayout.LayoutParams(-2, -2));
         link.addView(serverRow);
@@ -130,7 +157,7 @@ public class ClientActivity extends Activity {
         add.setText("+");
         add.setTextSize(20);
         add.setTextColor(TEXT_PRIMARY);
-        add.setBackground(bordered(SURFACE_COLOR, 10, BORDER_COLOR, 1));
+        add.setBackground(bordered(BUTTON_BG, 8, BUTTON_BORDER, 1));
         add.setContentDescription("Add note");
         add.setAllCaps(false);
         add.setOnClickListener(v -> addNewNote());
@@ -156,6 +183,43 @@ public class ClientActivity extends Activity {
         frame.addView(dockScroll, dpParams);
     }
 
+    private void updateConnectButton() {
+        if (connectBtn == null || host == null) return;
+        String current = host.getText().toString().trim();
+        boolean canConnect = !connecting && !current.isEmpty() && !current.equalsIgnoreCase(connectedHost);
+        connectBtn.setEnabled(canConnect);
+        connectBtn.setTextColor(canConnect ? TEXT_PRIMARY : TEXT_MUTED);
+        connectBtn.setBackground(bordered(canConnect ? BUTTON_BG : BUTTON_BG_DISABLED, 8,
+                canConnect ? BUTTON_BORDER : BUTTON_BORDER_DISABLED, 1));
+    }
+
+    private void connectServer() {
+        String ip = host.getText().toString().trim();
+        if (connecting || ip.isEmpty()) return;
+        connecting = true;
+        updateConnectButton();
+        status.setText("Connecting to Monote Server…");
+        int port = getPreferences(0).getInt("host_port", 45455);
+        new Thread(() -> {
+            try {
+                LanSync.request(ip, port, false, new JSONArray());
+                runOnUiThread(() -> {
+                    connecting = false;
+                    connectedHost = ip;
+                    getPreferences(0).edit().putString("host_ip", ip).apply();
+                    updateConnectButton();
+                    status.setText("Connected to " + ip + ":" + port + ".");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    connecting = false;
+                    updateConnectButton();
+                    status.setText("Connect failed: " + e.getMessage());
+                });
+            }
+        }, "monote-connect").start();
+    }
+
     private void discover() {
         status.setText("Searching for Monote Server…");
         LanSync.discover(this, (ip, port) -> runOnUiThread(() -> {
@@ -163,8 +227,10 @@ public class ClientActivity extends Activity {
                 status.setText("No server found. Enter its IP address and try again.");
                 return;
             }
+            connectedHost = ip.trim();
             host.setText(ip);
             getPreferences(0).edit().putString("host_ip", ip).putInt("host_port", port).apply();
+            updateConnectButton();
             status.setText("Found Monote Server at " + ip + ":" + port);
         }));
     }
@@ -334,6 +400,7 @@ public class ClientActivity extends Activity {
                 render();
                 pageScroll.post(() -> pageScroll.scrollTo(0, 0));
             });
+            card.setOnLongClickListener(v -> { copyNote(body); return true; });
             TextView heading = label(lines.length > 0 && !lines[0].isEmpty() ? lines[0] : "New note", 16);
             heading.setTextColor(TEXT_PRIMARY);
             heading.setTypeface(null, Typeface.BOLD);
@@ -450,6 +517,7 @@ public class ClientActivity extends Activity {
             actionDock.addView(floatingButton("✕", "Cancel", () -> { editingNote = false; render(); }));
         } else {
             actionDock.addView(floatingButton("✎", "Edit", () -> { editingNote = true; render(); }));
+            actionDock.addView(floatingButton("📋", "Copy note", () -> copyNote(note.optString("text"))));
         }
         actionDock.addView(floatingButton("⬆", "Push note", () -> syncOpenNote(true)));
         actionDock.addView(floatingButton("⬇", "Pull note", () -> syncOpenNote(false)));
@@ -457,8 +525,16 @@ public class ClientActivity extends Activity {
         boolean hasMarker = note.has("marker_line") && !note.isNull("marker_line");
         actionDock.addView(floatingButton("⚑", "Mark line", () -> setMarker(id)));
         if (hasMarker) actionDock.addView(floatingButton("↧", "Go to mark", () -> goToMarker(id)));
-        actionDock.addView(floatingButton("●", "Choose note color", () -> { colorPickerOpen = !colorPickerOpen; render(); }));
-        actionDock.addView(floatingButton("⌫", "Delete", () -> remove(id)));
+        actionDock.addView(floatingButton("🖌", "Choose note color", () -> { colorPickerOpen = !colorPickerOpen; render(); }));
+        actionDock.addView(floatingButton("🗑", "Delete", () -> remove(id)));
+    }
+
+    private void copyNote(String text) {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Monote", text == null ? "" : text));
+            Toast.makeText(this, "Copied note to clipboard", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void addNewNote() {
@@ -578,7 +654,7 @@ public class ClientActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setPadding(0, dp(2), 0, 0);
         button.setContentDescription(description);
-        button.setBackground(bordered(Color.rgb(52, 55, 67), 22, BORDER_COLOR, 1));
+        button.setBackground(bordered(BUTTON_BG, 10, BUTTON_BORDER, 1));
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
         lp.setMargins(dp(2), 0, dp(2), 0);

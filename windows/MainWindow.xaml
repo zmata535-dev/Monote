@@ -27,6 +27,7 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <DockPanel Grid.Row="0" Margin="0,4,0,14">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="ConnectButton" Content="Connect" Padding="12,2,12,7" ToolTip="Connect to Monote Server" IsEnabled="False" Click="Connect_Click"/>
           <Button Content="Discover" Padding="12,2,12,7" ToolTip="Discover Monote Server" Click="Discover_Click"/>
           <Button Content="＋" Padding="12,2,12,7" ToolTip="Add note" AutomationProperties.Name="Add note" Click="Add_Click"/>
         </StackPanel>
@@ -54,7 +55,10 @@
               <StackPanel><TextBlock Text="{Binding Preview}" Foreground="#F1F3F7" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 <TextBlock Text="{Binding BodyPreview}" Foreground="#C4CBD6" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="34" Margin="0,3,0,0"/>
                 <TextBlock Text="{Binding UpdatedLabel}" Foreground="#A5A8B2" FontSize="11" Margin="0,4,0,0"/></StackPanel>
-              <TextBlock Grid.Column="1" Text="{Binding PinGlyph}" Foreground="{StaticResource Accent}" FontSize="20" FontWeight="Bold" VerticalAlignment="Top" Margin="10,0,1,0" Effect="{StaticResource PinGlyphShadow}" AutomationProperties.Name="Pinned note"/>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="10,0,0,0">
+                <TextBlock Text="{Binding PinGlyph}" Foreground="{StaticResource Accent}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0" Effect="{StaticResource PinGlyphShadow}" AutomationProperties.Name="Pinned note"/>
+                <Button Content="📋" ToolTip="Copy note" AutomationProperties.Name="Copy note" Padding="6,2" Margin="0" FontSize="13" Tag="{Binding}" Click="CopyNote_Click"/>
+              </StackPanel>
             </Grid>
           </Border></DataTemplate></ListBox.ItemTemplate>
         </ListBox>
@@ -62,20 +66,19 @@
     </Grid>
     <Grid x:Name="DetailPage" Grid.Row="1" Margin="18,0,18,18" Visibility="Collapsed">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <DockPanel Grid.Row="0" Margin="0,4,0,10">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <Button x:Name="EditButton" Content="✎" ToolTip="Edit note" AutomationProperties.Name="Edit note" Padding="0,2,0,0" Click="Edit_Click"/>
-          <Button x:Name="CancelButton" Content="✕" ToolTip="Cancel" AutomationProperties.Name="Cancel" Padding="0,2,0,0" Visibility="Collapsed" Click="Cancel_Click"/>
-          <Button Content="⬆" ToolTip="Push note" AutomationProperties.Name="Push note" Padding="0,2,0,0" Click="Push_Click"/>
-          <Button Content="⬇" ToolTip="Pull note" AutomationProperties.Name="Pull note" Padding="0,2,0,0" Click="Pull_Click"/>
-          <Button x:Name="SetMarkerButton" Content="⚑" ToolTip="Mark line" AutomationProperties.Name="Mark line" Padding="0,2,0,0" Click="SetMarker_Click"/>
-          <Button x:Name="GotoMarkerButton" Content="↧" ToolTip="Go to mark" AutomationProperties.Name="Go to mark" Padding="0,2,0,0" Click="GotoMarker_Click"/>
-          <Button x:Name="ColorButton" Content="●" ToolTip="Choose note color" AutomationProperties.Name="Choose note color" Padding="0,2,0,0" Click="ColorToggle_Click"/>
-          <Button x:Name="PinButton" Content="📌" ToolTip="Pin note" AutomationProperties.Name="Pin note" Padding="0,2,0,0" Effect="{StaticResource PinGlyphShadow}" Click="Pin_Click"/>
-          <Button Content="⌫" ToolTip="Delete note" AutomationProperties.Name="Delete note" Padding="0,2,0,0" Click="Delete_Click"/>
-        </StackPanel>
-        <Button DockPanel.Dock="Left" Content="‹" ToolTip="Back to notes" AutomationProperties.Name="Back to notes" Padding="0,2,0,0" Click="Back_Click" Margin="0,0,12,0" />
-      </DockPanel>
+      <UniformGrid Grid.Row="0" Rows="1" Margin="0,4,0,10">
+        <Button Content="‹" ToolTip="Back to notes" AutomationProperties.Name="Back to notes" Padding="0,2,0,0" Click="Back_Click"/>
+        <Button x:Name="EditButton" Content="✎" ToolTip="Edit note" AutomationProperties.Name="Edit note" Padding="0,2,0,0" Click="Edit_Click"/>
+        <Button x:Name="CancelButton" Content="✕" ToolTip="Cancel" AutomationProperties.Name="Cancel" Padding="0,2,0,0" Visibility="Collapsed" Click="Cancel_Click"/>
+        <Button x:Name="CopyButton" Content="📋" ToolTip="Copy note" AutomationProperties.Name="Copy note" Padding="0,2,0,0" Click="CopyOpenNote_Click"/>
+        <Button Content="⬆" ToolTip="Push note" AutomationProperties.Name="Push note" Padding="0,2,0,0" Click="Push_Click"/>
+        <Button Content="⬇" ToolTip="Pull note" AutomationProperties.Name="Pull note" Padding="0,2,0,0" Click="Pull_Click"/>
+        <Button x:Name="SetMarkerButton" Content="⚑" ToolTip="Mark line" AutomationProperties.Name="Mark line" Padding="0,2,0,0" Click="SetMarker_Click"/>
+        <Button x:Name="GotoMarkerButton" Content="↧" ToolTip="Go to mark" AutomationProperties.Name="Go to mark" Padding="0,2,0,0" Click="GotoMarker_Click"/>
+        <Button x:Name="ColorButton" Content="🖌" ToolTip="Choose note color" AutomationProperties.Name="Choose note color" Padding="0,2,0,0" Click="ColorToggle_Click"/>
+        <Button x:Name="PinButton" Content="📌" ToolTip="Pin note" AutomationProperties.Name="Pin note" Padding="0,2,0,0" Effect="{StaticResource PinGlyphShadow}" Click="Pin_Click"/>
+        <Button Content="🗑" ToolTip="Delete note" AutomationProperties.Name="Delete note" Padding="0,2,0,0" Click="Delete_Click"/>
+      </UniformGrid>
       <Border x:Name="ColorPickerCard" Grid.Row="1" Margin="0,0,0,10" Padding="10,8" Background="{StaticResource Surface}" BorderBrush="#484B57" BorderThickness="1" CornerRadius="7" Visibility="Collapsed">
         <StackPanel>
           <TextBlock Text="NOTE COLOR" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Muted}" Margin="0,0,0,6"/>
@@ -114,6 +117,9 @@
             Margin="18,0,18,12" Padding="12,8" Background="#F0242731" BorderBrush="#484B57"
             BorderThickness="1" CornerRadius="10" Panel.ZIndex="5">
       <DockPanel LastChildFill="True">
+        <Button DockPanel.Dock="Right" Content="×" Margin="10,0,0,0" Padding="6,1" Background="Transparent" BorderThickness="0"
+                Foreground="{StaticResource Muted}" FontSize="14" ToolTip="Hide status bar" AutomationProperties.Name="Hide status bar"
+                Click="ToggleStatusBar_Click"/>
         <TextBlock x:Name="ConnectionLabel" DockPanel.Dock="Right" Margin="14,0,0,0" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
         <TextBlock x:Name="StatusLabel" Text="Ready" Foreground="{StaticResource Muted}"
                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>

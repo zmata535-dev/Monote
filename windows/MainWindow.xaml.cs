@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -24,17 +25,21 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private const int DwmCaptionColor = 35;
     private const int DwmTextColor = 36;
     private static readonly string[] Colors = [
-        "#3F536B", "#554B68", "#6A4855", "#70533F", "#696139", "#3F6253", "#555B63", "#24272D"
+        "#3F536B", "#554B68", "#6A4855", "#70533F", "#696139", "#3F6253", "#555B63", "#24272D",
+        "#6E737D", "#6B5B1E", "#223A5E", "#254D32", "#662B2B"
     ];
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(7) };
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private readonly string _folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Monote");
     private bool _loadingEditor;
     private bool _editing;
+    private bool _discovering;
+    private bool _connecting;
     private string _editOriginal = "";
     private long _editOriginalUpdatedAt;
     private string _editOriginalUpdatedBy = "";
     private string _host = "";
+    private string _connectedHost = "";
     private int _port = DefaultHttpPort;
 
     public ObservableCollection<Note> Notes { get; } = [];
@@ -45,9 +50,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         InitializeComponent();
         DataContext = this;
         LoadLocal();
+        _connectedHost = _host.Trim();
         HostBox.Text = _host;
         BuildPalette();
         UpdateConnectionLabel();
+        UpdateConnectButton();
     }
 
     private string NotesPath => Path.Combine(_folder, "notes.json");
@@ -137,6 +144,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         EditButton.ToolTip = "Edit note";
         AutomationProperties.SetName(EditButton, "Edit note");
         CancelButton.Visibility = Visibility.Collapsed;
+        CopyButton.Visibility = Visibility.Visible;
         Editor.IsReadOnly = true;
         WindowTitle.Text = "Monote";
         UpdateMarkerActionVisibility();
@@ -158,6 +166,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _host = HostBox.Text.Trim();
         SaveLocal();
         UpdateConnectionLabel();
+        UpdateConnectButton();
+    }
+
+    private void UpdateConnectButton()
+    {
+        if (ConnectButton is null) return;
+        ConnectButton.IsEnabled = !_connecting && !string.IsNullOrWhiteSpace(_host)
+            && !string.Equals(_host, _connectedHost, StringComparison.OrdinalIgnoreCase);
     }
 
     private void UpdateConnectionLabel() => ConnectionLabel.Text = string.IsNullOrWhiteSpace(_host)
@@ -208,9 +224,24 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         EditButton.ToolTip = "Save note";
         AutomationProperties.SetName(EditButton, "Save note");
         CancelButton.Visibility = Visibility.Visible;
+        CopyButton.Visibility = Visibility.Collapsed;
         Editor.Focus();
         SaveLocal();
         SetStatus("New note created locally.");
+    }
+
+    private void CopyNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: Note note }) return;
+        Clipboard.SetText(note.Text);
+        SetStatus("Copied note to clipboard.");
+    }
+
+    private void CopyOpenNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedNote is not { } note) return;
+        Clipboard.SetText(note.Text);
+        SetStatus("Copied note to clipboard.");
     }
 
     private void Delete_Click(object sender, RoutedEventArgs e)
@@ -243,14 +274,39 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ColorPickerCard.Visibility = ColorPickerCard.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    private async void Connect_Click(object sender, RoutedEventArgs e)
+    {
+        if (_connecting || string.IsNullOrWhiteSpace(_host)) return;
+        _connecting = true;
+        UpdateConnectButton();
+        SetStatus("Connecting to Monote Server…");
+        try
+        {
+            var baseUri = new UriBuilder(Uri.UriSchemeHttp, _host, _port).Uri;
+            using var response = await Http.GetAsync(new Uri(baseUri, "/v1/notes"));
+            response.EnsureSuccessStatusCode();
+            _ = await ReadNotesAsync(response);
+            _connectedHost = _host;
+            SaveLocal();
+            UpdateConnectionLabel();
+            SetStatus($"Connected to {_connectedHost}:{_port}.");
+        }
+        catch (Exception ex) { SetStatus($"Connect failed: {ex.Message}"); }
+        finally { _connecting = false; UpdateConnectButton(); }
+    }
+
     private async void Discover_Click(object sender, RoutedEventArgs e)
     {
+        if (_discovering) { SetStatus("Already searching for Monote Server…"); return; }
+        _discovering = true;
         SetStatus("Searching for Monote Server…");
         try
         {
-            using var receiver = new UdpClient(new IPEndPoint(IPAddress.Any, DiscoveryPort));
+            using var receiver = new UdpClient();
+            receiver.ExclusiveAddressUse = false;
             receiver.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            receiver.Client.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2.5));
             while (!timeout.IsCancellationRequested)
             {
                 UdpReceiveResult datagram;
@@ -262,17 +318,97 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     && root.TryGetProperty("kind", out var kind) && kind.GetString() == "host")
                 {
                     _host = datagram.RemoteEndPoint.Address.ToString();
-                    _port = root.TryGetProperty("port", out var port) ? port.GetInt32() : DefaultHttpPort;
+                    _connectedHost = _host;
+                    _port = root.TryGetProperty("port", out var port) ? Math.Clamp(port.GetInt32(), 1, 65535) : DefaultHttpPort;
                     HostBox.Text = _host;
                     UpdateConnectionLabel();
+                    UpdateConnectButton();
                     SaveLocal();
                     SetStatus($"Found {root.GetProperty("device").GetString()} at {_host}:{_port}.");
                     return;
                 }
             }
+            var probed = await ProbeLanAsync();
+            if (probed is not null)
+            {
+                _host = probed;
+                _connectedHost = _host;
+                _port = DefaultHttpPort;
+                HostBox.Text = _host;
+                UpdateConnectionLabel();
+                UpdateConnectButton();
+                SaveLocal();
+                SetStatus($"Found Monote Server at {_host}:{_port}.");
+                return;
+            }
             SetStatus("No Monote Server found on this network.");
         }
         catch (Exception ex) { SetStatus($"Discovery failed: {ex.Message}"); }
+        finally { _discovering = false; }
+    }
+
+    private async Task<string?> ProbeLanAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_host) && await CheckHealthAsync(_host, _port)) return _host;
+        var ownIps = new HashSet<string>();
+        var prefixes = new List<string>();
+        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+            foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+            {
+                if (ua.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(ua.Address)) continue;
+                var text = ua.Address.ToString();
+                ownIps.Add(text);
+                var dot = text.LastIndexOf('.');
+                if (dot > 0)
+                {
+                    var prefix = text[..(dot + 1)];
+                    if (!prefixes.Contains(prefix)) prefixes.Add(prefix);
+                }
+            }
+        }
+        var candidates = new List<string>();
+        foreach (var prefix in prefixes.Take(3))
+            for (var i = 1; i <= 254; i++)
+            {
+                var ip = prefix + i;
+                if (!ownIps.Contains(ip) && ip != _host) candidates.Add(ip);
+            }
+        using var gate = new SemaphoreSlim(48);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var tasks = candidates.Select(async ip =>
+        {
+            await gate.WaitAsync(cts.Token);
+            try { return await CheckHealthAsync(ip, DefaultHttpPort, cts.Token) ? ip : null; }
+            finally { gate.Release(); }
+        }).ToList();
+        while (tasks.Count > 0)
+        {
+            var finished = await Task.WhenAny(tasks);
+            tasks.Remove(finished);
+            var hit = await finished;
+            if (hit is not null) { cts.Cancel(); return hit; }
+        }
+        return null;
+    }
+
+    private static async Task<bool> CheckHealthAsync(string ip, int port, CancellationToken ct = default)
+    {
+        try
+        {
+            using var tcp = new TcpClient();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(350);
+            await tcp.ConnectAsync(ip, port, timeout.Token);
+            using var httpTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            httpTimeout.CancelAfter(900);
+            using var resp = await Http.GetAsync($"http://{ip}:{port}/health", httpTimeout.Token);
+            if (!resp.IsSuccessStatusCode) return false;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(httpTimeout.Token));
+            return doc.RootElement.TryGetProperty("app", out var app) && app.GetString() == "monote";
+        }
+        catch { return false; }
     }
 
     private async void Push_Click(object sender, RoutedEventArgs e) => await SyncSelectedAsync(push: true);
@@ -384,6 +520,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         EditButton.ToolTip = _editing ? "Save note" : "Edit note";
         AutomationProperties.SetName(EditButton, EditButton.ToolTip?.ToString() ?? "Edit note");
         CancelButton.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
+        CopyButton.Visibility = _editing ? Visibility.Collapsed : Visibility.Visible;
         if (_editing) Editor.Focus();
         else SaveLocal();
     }
@@ -403,6 +540,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         EditButton.ToolTip = "Edit note";
         AutomationProperties.SetName(EditButton, "Edit note");
         CancelButton.Visibility = Visibility.Collapsed;
+        CopyButton.Visibility = Visibility.Visible;
         SaveLocal();
     }
 
@@ -459,6 +597,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             var titleText = new SolidColorBrush(luminance < 145 ? System.Windows.Media.Colors.White : System.Windows.Media.Colors.Black);
             WindowTitle.Foreground = titleText;
             TitleCloseButton.Foreground = titleText;
+            StatusBarToggleButton.Foreground = titleText;
             Editor.Foreground = titleText;
             Editor.CaretBrush = titleText;
         }
