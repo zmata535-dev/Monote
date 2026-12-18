@@ -12,7 +12,7 @@ Monote has an Android **Monote Server** and clients for Android, Omarchy Quicksh
 
 Android debug APKs are in `artifacts/Monote-Server.apk` and `artifacts/Monote.apk`. Both projects target Android 7.0+. Rebuild them by opening `android/` and `android-client/` separately in Android Studio and choosing **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
 
-Both Android apps use the same launcher artwork from `desktop/monote.svg`. The TUI build files and icons remain under `desktop/` for legacy users.
+The Android server uses a distinct server-rack launcher icon; the Android client keeps the note launcher icon. The TUI build files and icons remain under `desktop/` for legacy users.
 
 ## Quickshell
 
@@ -30,13 +30,14 @@ Click the bar icon or bind **Super+Shift+M** to `omarchy-shell zm-monote toggle`
 
 ## Windows desktop app
 
-Build the self-contained Windows app with .NET 8:
+Build the two Windows variants with .NET 8:
 
 ```sh
-dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output windows/dist
+dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:AssemblyName=Monotex --output windows/dist/bundled
+dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained false -p:PublishSingleFile=true -p:AssemblyName=Monote --output windows/dist/dependent
 ```
 
-The GitHub Actions workflow builds the Windows app and uploads `Monote.exe` as a workflow artifact.
+`windows/dist/bundled/Monotex.exe` includes the .NET runtime. `windows/dist/dependent/Monote.exe` requires the .NET 8 Desktop Runtime. The GitHub Actions workflow uploads them as separate artifacts.
 
 ## Sync behavior
 

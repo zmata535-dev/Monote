@@ -13,6 +13,7 @@ import android.text.Editable;
 import android.text.SpannableString;
 import android.text.TextWatcher;
 import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -606,7 +607,7 @@ public class ClientActivity extends Activity {
         list.addView(detailSyncStatus, new LinearLayout.LayoutParams(-1, -2));
 
         actionDock.removeAllViews();
-        actionDock.addView(floatingButton("←", "Back to notes", () -> {
+        actionDock.addView(floatingIconButton(R.drawable.ic_arrow_back, "Back to notes", () -> {
             if (editingNote) saveCurrentEdit(id);
             editingNote = false;
             colorPickerOpen = false;
@@ -620,14 +621,14 @@ public class ClientActivity extends Activity {
             actionDock.addView(floatingButton("✎", "Edit", () -> { editingNote = true; render(); }));
             actionDock.addView(floatingButton("❐", "Copy note", () -> copyNote(note.optString("text"))));
         }
-        actionDock.addView(floatingButton("↑", "Push note", () -> syncOpenNote(true)));
-        actionDock.addView(floatingButton("↓", "Pull note", () -> syncOpenNote(false)));
-        actionDock.addView(floatingButton(note.optBoolean("pinned", false) ? "★" : "☆", note.optBoolean("pinned", false) ? "Unpin note" : "Pin note", () -> togglePin(id)));
+        actionDock.addView(floatingIconButton(R.drawable.ic_cloud_upload, "Push note", () -> syncOpenNote(true)));
+        actionDock.addView(floatingIconButton(R.drawable.ic_cloud_download, "Pull note", () -> syncOpenNote(false)));
+        actionDock.addView(floatingIconButton(note.optBoolean("pinned", false) ? R.drawable.ic_keep_off : R.drawable.ic_push_pin, note.optBoolean("pinned", false) ? "Unpin note" : "Pin note", () -> togglePin(id)));
         boolean hasMarker = note.has("marker_line") && !note.isNull("marker_line");
         actionDock.addView(floatingButton("⚑", "Mark line", () -> setMarker(id)));
         if (hasMarker) actionDock.addView(floatingButton("↧", "Go to mark", () -> goToMarker(id)));
-        actionDock.addView(floatingButton("◐", "Choose note color", () -> { colorPickerOpen = !colorPickerOpen; render(); }));
-        actionDock.addView(floatingButton("⌫", "Delete", () -> remove(id)));
+        actionDock.addView(floatingIconButton(R.drawable.ic_palette, "Choose note color", () -> { colorPickerOpen = !colorPickerOpen; render(); }));
+        actionDock.addView(floatingIconButton(R.drawable.ic_delete, "Delete", () -> remove(id)));
     }
 
     private void copyNote(String text) {
@@ -682,6 +683,7 @@ public class ClientActivity extends Activity {
         if (target < 0 || start >= end) return text;
         SpannableString marked = new SpannableString(text);
         marked.setSpan(new BackgroundColorSpan(Color.rgb(255, 232, 150)), start, end, SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
+        marked.setSpan(new ForegroundColorSpan(Color.rgb(32, 32, 32)), start, end, SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
         return marked;
     }
 
@@ -754,6 +756,22 @@ public class ClientActivity extends Activity {
         button.setTextColor(TEXT_PRIMARY);
         button.setGravity(Gravity.CENTER);
         button.setPadding(0, 0, 0, 0);
+        button.setContentDescription(description);
+        button.setBackground(materialSurface(BUTTON_BG, 21, BUTTON_BORDER, 1));
+        button.setElevation(dp(3));
+        button.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        button.setLayoutParams(lp);
+        return button;
+    }
+
+    private ImageButton floatingIconButton(int icon, String description, Runnable action) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(icon);
+        button.setImageTintList(ColorStateList.valueOf(TEXT_PRIMARY));
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setPadding(dp(10), dp(10), dp(10), dp(10));
         button.setContentDescription(description);
         button.setBackground(materialSurface(BUTTON_BG, 21, BUTTON_BORDER, 1));
         button.setElevation(dp(3));

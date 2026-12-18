@@ -706,8 +706,11 @@ def open_note(note, goto_marker=False):
         visible = body_lines[offset:offset + viewport]
         for row, (line_number, line) in enumerate(visible):
             prefix = "▶ " if line_number == marker_line and (row == 0 or visible[row - 1][0] != line_number) else "  "
-            rendered_line = f"\033[1m{line}\033[0m" if line_number == marker_line else line
-            print(prefix + note_color(rendered_line, color))
+            if line_number == marker_line:
+                rendered_line = f"\033[48;2;255;232;150m\033[38;2;32;32;32m{line}\033[0m"
+            else:
+                rendered_line = note_color(line, color)
+            print(prefix + rendered_line)
         if len(body_lines) > viewport:
             print(f"\nLine {body_lines[offset][0] + 1} · view row {offset + 1}–{min(offset + viewport, len(body_lines))} of {len(body_lines)}")
         print("=" * 62)

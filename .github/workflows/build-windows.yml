@@ -12,18 +12,26 @@ permissions:
   contents: read
 
 jobs:
-  build-windows-gui:
+  build-windows-apps:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Build Windows desktop app
-        run: dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableWindowsTargeting=true --output windows/dist
+      - name: Build bundled Monotex
+        run: dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableWindowsTargeting=true -p:AssemblyName=Monotex --output windows/dist/bundled
+      - name: Build framework-dependent Monote
+        run: dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained false -p:PublishSingleFile=true -p:EnableWindowsTargeting=true -p:AssemblyName=Monote --output windows/dist/dependent
       - uses: actions/upload-artifact@v4
         with:
-          name: Monote-Windows-GUI
-          path: windows/dist/Monote.exe
+          name: Monotex-Windows-Bundled
+          path: windows/dist/bundled/Monotex.exe
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Monote-Windows-Dependent
+          path: windows/dist/dependent/
           if-no-files-found: error
           retention-days: 30
