@@ -38,7 +38,7 @@ Install and enable it with Omarchy’s plugin manager:
 omarchy plugin add https://github.com/zmata535-dev/monote-omarchy.git --enable
 ```
 
-Update it with `omarchy plugin update omarchy-monote`. Notes stay in `~/.local/share/Monote/`.
+Update it with `omarchy plugin update monote`. Notes stay in `~/.local/share/Monote/`.
 
 ### Linux terminal client
 
@@ -57,7 +57,7 @@ Install and update the plugin through Omarchy’s plugin manager:
 
 ```sh
 omarchy plugin add https://github.com/zmata535-dev/monote-omarchy.git --enable
-omarchy plugin update omarchy-monote
+omarchy plugin update monote
 ```
 
 Press **Super+M** to open Monote; if it is already open, press again to move it to the other side. **Super+Shift+H** closes the note panels. Select a note to edit it, use the color swatches and marker controls, and set the server IP or choose **Discover**. Push and Pull operate on the selected note. Notes and settings stay in `~/.local/share/Monote/`.
