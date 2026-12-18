@@ -2,6 +2,7 @@ package app.monote;
 
 import android.app.*;
 import android.content.*;
+import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -111,9 +112,17 @@ public class MainActivity extends Activity {
         swipe.setOnRefreshListener(() -> { notes = NoteData.load(this); render(); swipe.setRefreshing(false); });
         setContentView(frame);
 
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         title = label("Monote Server", 26);
         title.setTypeface(null, Typeface.BOLD);
-        root.addView(title);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        Button about = new Button(this);
+        about.setText("About");
+        about.setAllCaps(false);
+        about.setOnClickListener(v -> showAbout());
+        header.addView(about);
+        root.addView(header);
         caption = label("Your notes, shared on your Wi-Fi.", 14);
         caption.setTextColor(TEXT_MUTED);
         caption.setPadding(0, 0, 0, dp(14));
@@ -175,6 +184,58 @@ public class MainActivity extends Activity {
         dockParams.setMargins(dp(12), dp(2), dp(12), dp(14));
         frame.addView(dockScroll, dockParams);
     }
+
+    private void showAbout() {
+        String version = "1.1";
+        try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
+        final String currentVersion = version;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("About Monote Server")
+                .setMessage("Version " + version)
+                .setPositiveButton("Check for updates", null)
+                .setNegativeButton("Close", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> checkForUpdate(currentVersion)));
+        dialog.show();
+    }
+
+    private void checkForUpdate(String currentVersion) {
+        Toast.makeText(this, "Checking for updates…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String latest = null;
+            try {
+                HttpURLConnection connection = (HttpURLConnection) new URL("https://api.github.com/repos/zmata535-dev/Monote/releases/latest").openConnection();
+                connection.setConnectTimeout(5000); connection.setReadTimeout(5000);
+                connection.setRequestProperty("Accept", "application/vnd.github+json");
+                connection.setRequestProperty("User-Agent", "Monote-Android-Server");
+                java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[4096]; int count;
+                while ((count = connection.getInputStream().read(buffer)) != -1 && output.size() < 65536) output.write(buffer, 0, count);
+                JSONObject release = new JSONObject(output.toString("UTF-8"));
+                latest = release.optString("tag_name", "").replaceFirst("^v", "");
+                connection.disconnect();
+            } catch (Exception ignored) {}
+            String found = latest;
+            runOnUiThread(() -> {
+                if (found == null || found.isEmpty()) { Toast.makeText(this, "Could not check for updates.", Toast.LENGTH_LONG).show(); return; }
+                boolean newer = compareVersions(found, currentVersion) > 0;
+                new AlertDialog.Builder(this).setTitle("Monote update")
+                        .setMessage(newer ? "Version " + found + " is available." : "You have the latest version (" + currentVersion + ").")
+                        .setPositiveButton(newer ? "Open release" : "Close", (d, w) -> { if (newer) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/zmata535-dev/Monote/releases/latest"))); })
+                        .setNegativeButton("Close", null).show();
+            });
+        }, "monote-update-check").start();
+    }
+
+    private int compareVersions(String a, String b) {
+        String[] left = a.split("\\."), right = b.split("\\.");
+        for (int i = 0; i < Math.max(left.length, right.length); i++) {
+            int x = i < left.length ? parseVersionPart(left[i]) : 0;
+            int y = i < right.length ? parseVersionPart(right[i]) : 0;
+            if (x != y) return Integer.compare(x, y);
+        }
+        return 0;
+    }
+    private int parseVersionPart(String part) { try { return Integer.parseInt(part.replaceAll("[^0-9].*$", "")); } catch (Exception ignored) { return 0; } }
 
     private void startShare() {
         Intent i = new Intent(this, ShareService.class);

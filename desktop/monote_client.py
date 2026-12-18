@@ -12,6 +12,7 @@ import textwrap
 import time
 import urllib.error
 import urllib.request
+import webbrowser
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,6 +25,9 @@ COLORS = ["#FFF2A8", "#FFD6E7", "#D7F5D0", "#D9E9FF", "#E9DCFF", "#FFE0BD",
 COLOR_NAMES = ["Butter", "Pink", "Green", "Blue", "Lavender", "Peach", "Aqua", "Rose",
                "Lime", "Blush", "Sky", "Lilac", "Amber", "Mint", "Cloud", "Coral"]
 DEVICE = platform.node() or "desktop-client"
+APP_VERSION = "1.1.0"
+RELEASES_API = "https://api.github.com/repos/zmata535-dev/Monote/releases/latest"
+RELEASE_PAGE = "https://github.com/zmata535-dev/Monote/releases/latest"
 
 
 class QuitRequested(Exception):
@@ -610,7 +614,32 @@ def note_color(text, color):
 
 
 MAIN_MENU = [("1", "Open note"), ("2", "New note"), ("3", "Discover / connect"),
-             ("4", "Refresh"), ("5", "Quit")]
+             ("4", "Refresh"), ("5", "About / check updates"), ("6", "Quit")]
+
+
+def version_tuple(value):
+    return tuple(int("".join(c for c in part if c.isdigit()) or 0)
+                 for part in value.lstrip("v").split("."))
+
+
+def about_and_check_updates():
+    print(f"Monote TUI · Version {APP_VERSION}")
+    try:
+        request = urllib.request.Request(RELEASES_API, headers={"Accept": "application/vnd.github+json", "User-Agent": "Monote"})
+        with urllib.request.urlopen(request, timeout=6) as response:
+            release = json.loads(response.read(65536).decode("utf-8"))
+        latest = str(release.get("tag_name", "")).lstrip("v")
+        if not latest:
+            print("Could not read the latest release version.")
+        elif version_tuple(latest) > version_tuple(APP_VERSION):
+            print(f"Version {latest} is available.")
+            if input("Open the release page in your browser? [y/N] ").strip().lower() == "y":
+                webbrowser.open(RELEASE_PAGE)
+        else:
+            print(f"You have the latest version ({APP_VERSION}).")
+    except Exception as error:
+        print(f"Could not check for updates: {error}")
+    input("\nPress Enter to return to Monote.")
 
 
 def draw(notes, settings, message="", selected=0):
@@ -939,9 +968,12 @@ def main():
                 notes = load_json(NOTES_FILE, [])
                 message = f"Refreshed · {len(visible_notes(notes))} note(s)."
             elif choice == "5":
+                clear_screen()
+                about_and_check_updates()
+            elif choice == "6":
                 break
             else:
-                message = "Choose a menu number from 1 to 5."
+                message = "Choose a menu number from 1 to 6."
         except (RuntimeError, OSError, ValueError) as exc:
             message = str(exc)
         except (KeyboardInterrupt, EOFError, QuitRequested):

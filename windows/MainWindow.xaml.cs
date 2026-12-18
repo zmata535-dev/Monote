@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -20,6 +21,7 @@ namespace Monote;
 
 public partial class MainWindow : Window, INotifyPropertyChanged
 {
+    private const string AppVersion = "1.1.0";
     private const int DiscoveryPort = 45454;
     private const int DefaultHttpPort = 45455;
     private const int DwmCaptionColor = 35;
@@ -55,6 +57,46 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         BuildPalette();
         UpdateConnectionLabel();
         UpdateConnectButton();
+    }
+
+    private async void About_Click(object sender, RoutedEventArgs e)
+    {
+        var choice = MessageBox.Show($"Monote\nVersion {AppVersion}\n\nCheck GitHub for the latest release?",
+            "About Monote", MessageBoxButton.YesNo, MessageBoxImage.Information);
+        if (choice != MessageBoxResult.Yes) return;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/zmata535-dev/Monote/releases/latest");
+            request.Headers.UserAgent.ParseAdd($"Monote/{AppVersion}");
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var response = await Http.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var latest = json.RootElement.GetProperty("tag_name").GetString()?.TrimStart('v') ?? "";
+            if (CompareVersions(latest, AppVersion) > 0)
+            {
+                if (MessageBox.Show($"Version {latest} is available. Open the release page?", "Monote update",
+                    MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                    Process.Start(new ProcessStartInfo("https://github.com/zmata535-dev/Monote/releases/latest") { UseShellExecute = true });
+            }
+            else MessageBox.Show($"You have the latest version ({AppVersion}).", "Monote update", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Could not check for updates.\n{ex.Message}", "Monote update", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private static int CompareVersions(string left, string right)
+    {
+        static int[] Parts(string value) => value.Split('.').Select(part => int.TryParse(new string(part.TakeWhile(char.IsDigit).ToArray()), out var n) ? n : 0).ToArray();
+        var a = Parts(left); var b = Parts(right);
+        for (var i = 0; i < Math.Max(a.Length, b.Length); i++)
+        {
+            var x = i < a.Length ? a[i] : 0; var y = i < b.Length ? b[i] : 0;
+            if (x != y) return x.CompareTo(y);
+        }
+        return 0;
     }
 
     private string NotesPath => Path.Combine(_folder, "notes.json");

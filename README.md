@@ -35,7 +35,7 @@ For updates, close the app and replace the old executable, or extract the framew
 Install and enable it with Omarchy’s plugin manager:
 
 ```sh
-omarchy plugin add https://github.com/zmata535-dev/Monote-Omarchy.git --enable
+omarchy plugin add https://github.com/zmata535-dev/monote-omarchy.git --enable
 ```
 
 Update it with `omarchy plugin update omarchy-monote`. Notes stay in `~/.local/share/Monote/`.
@@ -56,7 +56,7 @@ Replace the executable with the new release to update it. Notes remain in `~/.lo
 Install and update the plugin through Omarchy’s plugin manager:
 
 ```sh
-omarchy plugin add https://github.com/zmata535-dev/Monote-Omarchy.git --enable
+omarchy plugin add https://github.com/zmata535-dev/monote-omarchy.git --enable
 omarchy plugin update omarchy-monote
 ```
 
