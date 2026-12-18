@@ -1,25 +1,21 @@
-# Monote for Quickshell
+# Monote for Omarchy
 
-An Omarchy bar plugin for local notes and optional Monote Server sync. Notes
-and server settings are stored in `~/.local/share/Monote/`, shared with the
-legacy Linux TUI.
+Sticky notes for the Omarchy bar, with optional sync to Monote Server. Notes and server settings are stored in `~/.local/share/Monote/`.
 
-Install the plugin directory at
-`~/.config/omarchy/plugins/zm-monote`, enable it, and add it to the bar:
+## Install
+
+Use Omarchy’s plugin manager to install, enable, and place the widget:
 
 ```sh
-omarchy plugin enable zm-monote
-omarchy bar put zm-monote --section right
+omarchy plugin add https://github.com/zmata535-dev/Monote-Omarchy.git --enable
 ```
 
-Open the panel from the bar or with **Super+Shift+M**; press **Escape** to close
-it. Choose **Discover** to
-find a Monote Server on the LAN, or enter its IP address. Push and Pull apply
-to the selected note. The plugin uses the system `python3` standard library
-helper for UDP discovery and HTTP sync.
+The manifest defaults to the right side of the bar. Press **Super+M** to open Monote; when it is already open, press again to move it to the other side. Press **Super+Shift+H** to close it.
 
-Suggested Hyprland binding:
+## Update
 
-```lua
-o.rebind("SUPER + SHIFT + M", "Monote", "omarchy-shell zm-monote toggle")
+```sh
+omarchy plugin update omarchy-monote
 ```
+
+The plugin uses Python 3’s standard library helper for LAN discovery and HTTP sync.

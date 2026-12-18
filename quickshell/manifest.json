@@ -1,12 +1,16 @@
 {
   "schemaVersion": 1,
-  "id": "zm-monote",
+  "id": "omarchy-monote",
   "name": "Monote",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "zm",
   "description": "Sticky notes with optional Monote Server sync.",
-  "kinds": ["bar-widget"],
-  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
   "barWidget": {
     "displayName": "Monote",
     "description": "Open Monote notes.",

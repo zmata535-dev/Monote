@@ -32,16 +32,13 @@ For updates, close the app and replace the old executable, or extract the framew
 
 ### Omarchy Quickshell plugin
 
-Download and extract `Monote-Omarchy-Plugin.zip`, then install and enable the plugin:
+Install and enable it with Omarchy’s plugin manager:
 
 ```sh
-mkdir -p ~/.config/omarchy/plugins/zm-monote
-cp -a quickshell/. ~/.config/omarchy/plugins/zm-monote/
-omarchy plugin enable zm-monote
-omarchy bar put zm-monote --section right
+omarchy plugin add https://github.com/zmata535-dev/Monote-Omarchy.git --enable
 ```
 
-To update, extract the new plugin ZIP and repeat the `cp` command. Notes stay in `~/.local/share/Monote/`.
+Update it with `omarchy plugin update omarchy-monote`. Notes stay in `~/.local/share/Monote/`.
 
 ### Linux terminal client
 
@@ -56,17 +53,14 @@ Replace the executable with the new release to update it. Notes remain in `~/.lo
 
 ## Quickshell
 
-Install and enable the plugin, then place it on the bar:
+Install and update the plugin through Omarchy’s plugin manager:
 
 ```sh
-mkdir -p ~/.config/omarchy/plugins
-mkdir -p ~/.config/omarchy/plugins/zm-monote
-cp -a quickshell/. ~/.config/omarchy/plugins/zm-monote/
-omarchy plugin enable zm-monote
-omarchy bar put zm-monote --section right
+omarchy plugin add https://github.com/zmata535-dev/Monote-Omarchy.git --enable
+omarchy plugin update omarchy-monote
 ```
 
-Click the bar icon or bind **Super+Shift+M** to `omarchy-shell zm-monote toggle` to open notes; press **Escape** to close it. Select a note to edit it, use the color swatches and marker controls, and set the server IP or choose **Discover**. Push and Pull operate on the selected note. The plugin runs `python3 quickshell/sync_helper.py` for LAN discovery and sync.
+Press **Super+M** to open Monote; if it is already open, press again to move it to the other side. **Super+Shift+H** closes the note panels. Select a note to edit it, use the color swatches and marker controls, and set the server IP or choose **Discover**. Push and Pull operate on the selected note. Notes and settings stay in `~/.local/share/Monote/`.
 
 ## Windows desktop app
 
