@@ -16,7 +16,7 @@ from pathlib import Path
 DISCOVERY_PORT = 45454
 DEFAULT_HTTP_PORT = 45455
 MAX_RESPONSE = 2_000_000
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 RELEASES_API = "https://api.github.com/repos/zmata535-dev/Monote/releases/latest"
 
 

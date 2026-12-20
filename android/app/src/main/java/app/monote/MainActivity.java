@@ -195,7 +195,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAbout() {
-        String version = "1.1";
+        String version = "1.1.1";
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
         final String currentVersion = version;
         AlertDialog dialog = new AlertDialog.Builder(this)

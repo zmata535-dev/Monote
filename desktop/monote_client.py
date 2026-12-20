@@ -22,7 +22,7 @@ DEFAULT_HTTP_PORT = 45455
 COLORS = ["#1D222A", "#2A1A23", "#4A1D24", "#473020", "#453A10", "#173322", "#192D4A", "#322640", "#40202B"]
 COLOR_NAMES = ["Charcoal", "Raisin", "Burgundy", "Umber", "Ochre", "Forest", "Navy", "Purple", "Wine"]
 DEVICE = platform.node() or "desktop-client"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 RELEASES_API = "https://api.github.com/repos/zmata535-dev/Monote/releases/latest"
 RELEASE_PAGE = "https://github.com/zmata535-dev/Monote/releases/latest"
 

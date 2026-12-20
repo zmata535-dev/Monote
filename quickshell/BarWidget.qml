@@ -866,7 +866,7 @@ BarWidget {
                     spacing: Style.space(6)
                     Text {
                         textFormat: Text.PlainText
-                        text: strings.t("about.version").replace("%1", "1.1.0")
+                        text: strings.t("about.version").replace("%1", "1.1.1")
                         color: Commons.Color.popups.text
                         font.family: Style.font.family
                         font.pixelSize: Style.font.body

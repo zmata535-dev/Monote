@@ -21,7 +21,7 @@ namespace Monote;
 
 public partial class MainWindow : Window, INotifyPropertyChanged
 {
-    private const string AppVersion = "1.1.0";
+    private const string AppVersion = "1.1.1";
     private const int DiscoveryPort = 45454;
     private const int DefaultHttpPort = 45455;
     private const int DwmCaptionColor = 35;
