@@ -658,7 +658,7 @@ def draw(notes, settings, message="", selected=0):
             preview = preview[:max(1, width - 1)] + "…"
         if "\n" in body:
             preview += " …"
-        marker = "⚑ DELETE · " if note.get("delete_requested", False) else ("⚑ " if note.get("marked", False) or note.get("marker_line") is not None else "")
+        marker = "❌ DELETE · " if note.get("delete_requested", False) else ("⚑ " if note.get("marked", False) or note.get("marker_line") is not None else "")
         print(f"{index:>2}. {marker}" + note_color(preview, note.get("color", COLORS[0])))
     print("=" * 62)
     for index, (key, label) in enumerate(MAIN_MENU):
@@ -683,7 +683,7 @@ def choose_note(notes, prompt="Choose a note"):
             preview = body.splitlines()[0] if body.splitlines() else "(empty note)"
             marker = "> " if index == selected else "  "
             star = "★ " if note.get("marked", False) or note.get("marker_line") is not None else ""
-            request_flag = "⚑ " if note.get("delete_requested", False) else ""
+            request_flag = "❌ " if note.get("delete_requested", False) else ""
             print(f"{marker}{index + 1:>2}. {request_flag}{star}" + note_color(preview, note.get("color", COLORS[0])))
         key = read_key()
         if key.lower() == "q":
@@ -732,7 +732,7 @@ def open_note(note, goto_marker=False):
         max_offset = max(0, len(body_lines) - viewport)
         offset = min(max(offset, 0), max_offset)
         color = note.get("color", COLORS[0])
-        marker = " ⚑ DELETE REQUEST" if note.get("delete_requested", False) else (" ⚑ MARKED" if note.get("marked", False) or marker_line is not None else "")
+        marker = " ❌ DELETE REQUEST" if note.get("delete_requested", False) else (" ⚑ MARKED" if note.get("marked", False) or marker_line is not None else "")
         print("MONOTE NOTE" + marker)
         print("=" * 62)
         visible = body_lines[offset:offset + viewport]
@@ -803,11 +803,37 @@ def choose_color(note):
     return COLORS[int(choice) - 1] if choice else None
 
 
+def push_note(note, notes, settings):
+    server_notes = request_host(settings, push=True, notes=[note])
+    canonical = next((item for item in server_notes if item.get("id") == note.get("id")), None)
+    if note.get("delete_requested", False):
+        if canonical is None:
+            notes = [item for item in notes if item.get("id") != note.get("id")]
+            note = None
+            message = "Unapproved note was discarded; no server copy exists."
+        elif canonical.get("deleted", False):
+            notes = [item for item in notes if item.get("id") != note.get("id")]
+            note = None
+            message = "Deletion accepted by Monote Server."
+        else:
+            notes = merge_notes(server_notes, [note])
+            message = "Deletion request pushed; waiting for server approval."
+    elif canonical and canonical.get("deleted", False):
+        notes = [item for item in notes if item.get("id") != note.get("id")]
+        note = None
+        message = "This note was deleted on Monote Server."
+    else:
+        notes = merge_notes(server_notes, [note])
+        message = "Pushed this note; waiting for server approval."
+    save_notes(notes)
+    return notes, note, message
+
+
 def confirm_delete():
     options = [("1", "Keep note"), ("2", "Delete note")]
     def redraw(selected):
         clear_screen()
-        print("DELETE NOTE?\nThis prepares a server deletion request.\n")
+        print("DELETE NOTE?\nThis sends a deletion request to Monote Server for approval.\n")
         for i, (key, label) in enumerate(options):
             prefix = "> " if i == selected else "  "
             print(f"{prefix}{key} {label}")
@@ -936,35 +962,9 @@ def main():
                         notes = merge_notes(notes, [tombstone])
                         save_notes(notes)
                         note = tombstone
-                        message = "Deletion request ready. Push it for server approval."
+                        notes, note, message = push_note(note, notes, settings)
                     elif action == "5":
-                        pushed = note
-                        server_notes = request_host(settings, push=True, notes=[pushed])
-                        if pushed.get("delete_requested", False):
-                            canonical = next((item for item in server_notes if item.get("id") == pushed.get("id")), None)
-                            if canonical is None:
-                                notes = [item for item in notes if item.get("id") != pushed.get("id")]
-                                note = None
-                                message = "Unapproved note was discarded."
-                            elif canonical.get("deleted", False):
-                                notes = [item for item in notes if item.get("id") != pushed.get("id")]
-                                note = None
-                                message = "Deletion accepted by Monote Server."
-                            else:
-                                notes = merge_notes(server_notes, [pushed])
-                                note = pushed
-                                message = "Deletion request pushed; waiting for server approval."
-                        else:
-                            canonical = next((item for item in server_notes if item.get("id") == pushed.get("id")), None)
-                            if canonical and canonical.get("deleted", False):
-                                notes = [item for item in notes if item.get("id") != pushed.get("id")]
-                                note = None
-                                message = "This note was deleted on Monote Server."
-                            else:
-                                notes = merge_notes(server_notes, [pushed])
-                                note = pushed
-                                message = "Pushed this note; waiting for server approval."
-                        save_notes(notes)
+                        notes, note, message = push_note(note, notes, settings)
                     elif action == "6":
                         server_notes = request_host(settings)
                         server_note = next((item for item in server_notes

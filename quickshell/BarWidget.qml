@@ -965,7 +965,7 @@ BarWidget {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
-                                    text: (modelData.delete_requested === true ? "⚑ " : "") + (String(modelData.text || "").split("\n")[0] || strings.t("new_note"))
+                                    text: (modelData.delete_requested === true ? "❌ " : "") + (String(modelData.text || "").split("\n")[0] || strings.t("new_note"))
                                     color: root.invertedColor(modelData.color || root.palette[1])
                                     font.family: Style.font.family
                                     font.pixelSize: Style.font.body
@@ -1146,7 +1146,7 @@ BarWidget {
                 }
                 NoteButton { Layout.fillWidth: true; Layout.minimumWidth: Style.space(24); Layout.preferredHeight: root.toolbarButtonHeight; fontSize: root.toolbarGlyphSize; text: "\u{F03D8}"; ToolTip.text: strings.t("color"); enabled: !!root.currentNote() && root.currentNote().delete_requested !== true; onClicked: root.colorPickerOpen = !root.colorPickerOpen }
                 NoteButton { Layout.fillWidth: true; Layout.minimumWidth: Style.space(24); Layout.preferredHeight: root.toolbarButtonHeight; fontSize: root.toolbarGlyphSize; text: root.currentNote() && root.currentNote().pinned === true ? "󰐄" : "󰐃"; selected: !!root.currentNote() && root.currentNote().pinned === true; ToolTip.text: root.currentNote() && root.currentNote().pinned === true ? strings.t("unpin") : strings.t("pin"); enabled: !!root.currentNote() && root.currentNote().delete_requested !== true; onClicked: root.toggleCurrentPin() }
-                NoteButton { Layout.fillWidth: true; Layout.minimumWidth: Style.space(24); Layout.preferredHeight: root.toolbarButtonHeight; fontSize: root.toolbarGlyphSize; text: "󰆴"; ToolTip.text: strings.t("delete"); enabled: !!root.currentNote() && root.currentNote().delete_requested !== true; onClicked: root.deleteCurrent() }
+                NoteButton { Layout.fillWidth: true; Layout.minimumWidth: Style.space(24); Layout.preferredHeight: root.toolbarButtonHeight; fontSize: root.toolbarGlyphSize; text: "󰆴"; ToolTip.text: strings.t("delete"); enabled: !root.busy && !!root.currentNote() && root.currentNote().delete_requested !== true; onClicked: { root.deleteCurrent(); root.invokeSync("push") } }
                 NoteButton {
                     Layout.fillWidth: true
                     Layout.minimumWidth: Style.space(24)

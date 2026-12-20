@@ -94,6 +94,12 @@ public class MainActivity extends Activity {
         GradientDrawable content = bordered(color, radius, strokeColor, strokeDp);
         return new RippleDrawable(ColorStateList.valueOf(Color.argb(70, 171, 199, 255)), content, null);
     }
+    private void styleHeaderButton(Button button) {
+        button.setTextColor(TEXT_PRIMARY);
+        button.setPadding(dp(14), dp(4), dp(14), dp(4));
+        button.setBackground(materialSurface(BUTTON_BG, 18, BUTTON_BORDER, 1));
+        button.setElevation(dp(2));
+    }
 
     private void build() {
         FrameLayout frame = new FrameLayout(this);
@@ -122,6 +128,7 @@ public class MainActivity extends Activity {
         Button about = new Button(this);
         about.setText("About");
         about.setAllCaps(false);
+        styleHeaderButton(about);
         about.setOnClickListener(v -> showAbout());
         header.addView(about);
         root.addView(header);
@@ -327,7 +334,7 @@ public class MainActivity extends Activity {
                 LinearLayout info = new LinearLayout(this);
                 info.setOrientation(LinearLayout.VERTICAL);
                 boolean deleteRequest = pushed.optBoolean("deleted", false);
-                TextView pTitle = label((deleteRequest ? "⚑ DELETE REQUEST · " : "") + (pushLines.length > 0 && !pushLines[0].isEmpty() ? pushLines[0] : "New note"), 15);
+                TextView pTitle = label((deleteRequest ? "❌ DELETE REQUEST · " : "") + (pushLines.length > 0 && !pushLines[0].isEmpty() ? pushLines[0] : "New note"), 15);
                 pTitle.setTextColor(invertedColor(bgColor));
                 pTitle.setTypeface(null, Typeface.BOLD);
                 info.addView(pTitle);

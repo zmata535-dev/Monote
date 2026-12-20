@@ -25,8 +25,6 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,0">
           <TextBox x:Name="HostBox" Width="145" Height="28" VerticalAlignment="Center" Padding="8,2" ToolTip="Monote Server IP address"
                    shell:WindowChrome.IsHitTestVisibleInChrome="True" TextChanged="HostBox_TextChanged" />
-          <Button x:Name="ConnectButton" Content="Connect" Height="28" Margin="4,0,0,0" Padding="8,1" ToolTip="Connect to Monote Server"
-                  shell:WindowChrome.IsHitTestVisibleInChrome="True" IsEnabled="False" Click="Connect_Click" />
           <Button Content="Discover" Height="28" Margin="4,0,0,0" Padding="8,1" ToolTip="Discover Monote Server"
                   shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="Discover_Click" />
           <Button Content="↻" Height="28" Width="32" Margin="4,0,0,0" Padding="0" ToolTip="Refresh notes from server"

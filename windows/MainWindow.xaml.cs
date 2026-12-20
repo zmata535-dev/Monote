@@ -35,12 +35,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private bool _loadingEditor;
     private bool _editing;
     private bool _discovering;
-    private bool _connecting;
     private string _editOriginal = "";
     private long _editOriginalUpdatedAt;
     private string _editOriginalUpdatedBy = "";
     private string _host = "";
-    private string _connectedHost = "";
     private int _port = DefaultHttpPort;
 
     public ObservableCollection<Note> Notes { get; } = [];
@@ -51,11 +49,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         InitializeComponent();
         DataContext = this;
         LoadLocal();
-        _connectedHost = _host.Trim();
         HostBox.Text = _host;
         BuildPalette();
         UpdateConnectionLabel();
-        UpdateConnectButton();
     }
 
     private async void About_Click(object sender, RoutedEventArgs e)
@@ -211,14 +207,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _host = HostBox.Text.Trim();
         SaveLocal();
         UpdateConnectionLabel();
-        UpdateConnectButton();
-    }
-
-    private void UpdateConnectButton()
-    {
-        if (ConnectButton is null) return;
-        ConnectButton.IsEnabled = !_connecting && !string.IsNullOrWhiteSpace(_host)
-            && !string.Equals(_host, _connectedHost, StringComparison.OrdinalIgnoreCase);
     }
 
     private void UpdateConnectionLabel() => ConnectionLabel.Text = string.IsNullOrWhiteSpace(_host)
@@ -337,7 +325,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CancelButton.Visibility = Visibility.Collapsed;
         CopyButton.Visibility = Visibility.Visible;
         SaveLocal();
-        SetStatus("Deletion request ready. Push this note for server approval.");
+        _ = SyncSelectedAsync(push: true);
     }
 
     private void ApplyColor(string color)
@@ -356,27 +344,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void ColorToggle_Click(object sender, RoutedEventArgs e)
     {
         ColorPickerCard.Visibility = ColorPickerCard.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private async void Connect_Click(object sender, RoutedEventArgs e)
-    {
-        if (_connecting || string.IsNullOrWhiteSpace(_host)) return;
-        _connecting = true;
-        UpdateConnectButton();
-        SetStatus("Connecting to Monote Server…");
-        try
-        {
-            var baseUri = new UriBuilder(Uri.UriSchemeHttp, _host, _port).Uri;
-            using var response = await Http.GetAsync(new Uri(baseUri, "/v1/notes"));
-            response.EnsureSuccessStatusCode();
-            _ = await ReadNotesAsync(response);
-            _connectedHost = _host;
-            SaveLocal();
-            UpdateConnectionLabel();
-            SetStatus($"Connected to {_connectedHost}:{_port}.");
-        }
-        catch (Exception ex) { SetStatus($"Connect failed: {ex.Message}"); }
-        finally { _connecting = false; UpdateConnectButton(); }
     }
 
     private async void Refresh_Click(object sender, RoutedEventArgs e)
@@ -476,11 +443,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     && root.TryGetProperty("kind", out var kind) && kind.GetString() == "host")
                 {
                     _host = datagram.RemoteEndPoint.Address.ToString();
-                    _connectedHost = _host;
                     _port = root.TryGetProperty("port", out var port) ? Math.Clamp(port.GetInt32(), 1, 65535) : DefaultHttpPort;
                     HostBox.Text = _host;
                     UpdateConnectionLabel();
-                    UpdateConnectButton();
                     SaveLocal();
                     SetStatus($"Found {root.GetProperty("device").GetString()} at {_host}:{_port}.");
                     return;
@@ -490,11 +455,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             if (probed is not null)
             {
                 _host = probed;
-                _connectedHost = _host;
                 _port = DefaultHttpPort;
                 HostBox.Text = _host;
                 UpdateConnectionLabel();
-                UpdateConnectButton();
                 SaveLocal();
                 SetStatus($"Found Monote Server at {_host}:{_port}.");
                 return;
@@ -809,7 +772,7 @@ public sealed class Note : INotifyPropertyChanged
     [JsonPropertyName("updated_by")] public string UpdatedBy { get; set; } = "";
     [JsonPropertyName("marked")] public bool Marked { get; set; }
     [JsonPropertyName("marker_line")] public int? MarkerLine { get; set; }
-    [JsonIgnore] public string Preview => (DeleteRequested ? "⚑ Delete request · " : "") + (Text.Split('\n', 2)[0] is { Length: > 0 } first ? first : "New note");
+    [JsonIgnore] public string Preview => (DeleteRequested ? "❌ Delete request · " : "") + (Text.Split('\n', 2)[0] is { Length: > 0 } first ? first : "New note");
     [JsonIgnore] public string SyncStatus { get; set; } = "Push or Pull this note from Monote Server.";
     [JsonIgnore] public string BodyPreview => string.Join("\n", Text.Split('\n').Skip(1).Where(line => !string.IsNullOrWhiteSpace(line)).Take(2));
     [JsonIgnore] public string PinGlyph => Pinned ? "📌" : "";

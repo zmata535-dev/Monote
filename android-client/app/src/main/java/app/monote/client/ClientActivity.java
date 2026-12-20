@@ -77,6 +77,12 @@ public class ClientActivity extends Activity {
         GradientDrawable content = bordered(color, radius, strokeColor, strokeDp);
         return new RippleDrawable(ColorStateList.valueOf(Color.argb(70, 171, 199, 255)), content, null);
     }
+    private void styleHeaderButton(Button button) {
+        button.setTextColor(TEXT_PRIMARY);
+        button.setPadding(dp(14), dp(4), dp(14), dp(4));
+        button.setBackground(materialSurface(BUTTON_BG, 18, BUTTON_BORDER, 1));
+        button.setElevation(dp(2));
+    }
 
     public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -112,7 +118,7 @@ public class ClientActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         Button about = new Button(this);
-        about.setText("About"); about.setAllCaps(false); about.setOnClickListener(v -> showAbout());
+        about.setText("About"); about.setAllCaps(false); styleHeaderButton(about); about.setOnClickListener(v -> showAbout());
         header.addView(about);
         root.addView(header);
         caption = label("Your private notes, synced when you choose.", 14);
@@ -622,7 +628,7 @@ public class ClientActivity extends Activity {
                 pageScroll.post(() -> pageScroll.scrollTo(0, 0));
             });
             card.setOnLongClickListener(v -> { copyNote(body); return true; });
-            TextView heading = label((note.optBoolean("delete_requested", false) ? "⚑ " : "") + (lines.length > 0 && !lines[0].isEmpty() ? lines[0] : "New note"), 16);
+            TextView heading = label((note.optBoolean("delete_requested", false) ? "❌ " : "") + (lines.length > 0 && !lines[0].isEmpty() ? lines[0] : "New note"), 16);
             heading.setTextColor(invertedColor(cardColor));
             heading.setTypeface(null, Typeface.BOLD);
             copy.addView(heading);
@@ -958,7 +964,7 @@ public class ClientActivity extends Activity {
         if (n == null) return;
         new AlertDialog.Builder(this)
             .setTitle("Delete note?")
-            .setMessage("This prepares a deletion request. Push the note to ask Monote Server to delete it.")
+            .setMessage("Delete sends a request to Monote Server for approval. If the server is unavailable, the request stays on this device.")
             .setNegativeButton("Keep note", null)
             .setPositiveButton("Delete", (d, w) -> removeConfirmed(id))
             .show();
@@ -975,7 +981,6 @@ public class ClientActivity extends Activity {
         editingNote = false;
         colorPickerOpen = false;
         render();
-        if (detailSyncStatus != null)
-            detailSyncStatus.setText("Deletion request ready. Push to ask Monote Server for approval, or Pull to restore its copy.");
+        syncOpenNote(true);
     }
 }
