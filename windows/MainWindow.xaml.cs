@@ -179,6 +179,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ColorPickerCard.Visibility = Visibility.Collapsed;
         UpdatePaletteSelection(note.Color);
         ApplyDwmCaption(note.Color);
+        NoteStatus.Text = note.SyncStatus;
         ListPage.Visibility = Visibility.Collapsed;
         DetailPage.Visibility = Visibility.Visible;
         EditButton.Content = "✎";
@@ -223,7 +224,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void UpdateConnectionLabel() => ConnectionLabel.Text = string.IsNullOrWhiteSpace(_host)
         ? "Not connected" : $"{_host}:{_port}";
 
-    private void SetStatus(string message) => StatusLabel.Text = message;
+    private void SetStatus(string message)
+    {
+        StatusLabel.Text = message;
+        if (SelectedNote is { } note)
+        {
+            note.SyncStatus = message;
+            NoteStatus.Text = message;
+        }
+    }
 
     private void UpdateMarkerActionVisibility()
     {
@@ -380,6 +389,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             using var response = await Http.GetAsync(new Uri(baseUri, "/v1/notes"));
             response.EnsureSuccessStatusCode();
             var remoteNotes = await ReadNotesAsync(response);
+            var serverIds = remoteNotes.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+            var missingRequests = Notes.Where(n => n.DeleteRequested && !serverIds.Contains(n.Id)).ToList();
+            foreach (var missing in missingRequests) Notes.Remove(missing);
+            if (missingRequests.Any(n => string.Equals(n.Id, SelectedNote?.Id, StringComparison.Ordinal)))
+            {
+                DetailPage.Visibility = Visibility.Collapsed;
+                ListPage.Visibility = Visibility.Visible;
+                NotesList.SelectedIndex = -1;
+            }
             var byId = Notes.ToDictionary(n => n.Id, n => n);
             int added = 0, replaced = 0, kept = 0;
 
@@ -428,7 +446,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             var ordered = Notes.OrderByDescending(n => n.Pinned).ThenByDescending(n => n.UpdatedAt).ToList();
             for (var i = 0; i < ordered.Count; i++) { var current = Notes.IndexOf(ordered[i]); if (current != i) Notes.Move(current, i); }
             SaveLocal();
-            SetStatus($"Refreshed: {added} added, {replaced} replaced, {kept} kept.");
+            SetStatus(missingRequests.Count > 0
+                ? $"Refreshed: discarded {missingRequests.Count} unapproved deletion request(s) with no server copy; {added} added, {replaced} replaced, {kept} kept."
+                : $"Refreshed: {added} added, {replaced} replaced, {kept} kept.");
         }
         catch (Exception ex) { SetStatus($"Refresh failed: {ex.Message}"); }
     }
@@ -594,7 +614,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 response.EnsureSuccessStatusCode();
                 serverNotes = await ReadNotesAsync(response);
                 var remote = serverNotes.FirstOrDefault(n => n.Id == selectedId);
-                if (remote is null) { SetStatus("No server copy of this note was found."); return; }
+                if (remote is null)
+                {
+                    if (selected.DeleteRequested)
+                    {
+                        Notes.Remove(selected);
+                        NotesList.SelectedIndex = Notes.Count == 0 ? -1 : Math.Clamp(NotesList.SelectedIndex, 0, Notes.Count - 1);
+                        DetailPage.Visibility = Visibility.Collapsed;
+                        ListPage.Visibility = Visibility.Visible;
+                        SetStatus("Unapproved note was discarded; no server copy exists.");
+                    }
+                    else SetStatus("No server copy of this note was found.");
+                    return;
+                }
                 if (remote.Deleted)
                 {
                     Notes.Remove(selected);
@@ -605,6 +637,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 {
                     var index = Notes.IndexOf(selected);
                     Notes[index] = remote;
+                    remote.SyncStatus = "Pulled this note from Monote Server.";
                     NotesList.SelectedItem = remote;
                     EditButton.IsEnabled = !remote.DeleteRequested;
                     UpdateMarkerActionVisibility();
@@ -777,6 +810,7 @@ public sealed class Note : INotifyPropertyChanged
     [JsonPropertyName("marked")] public bool Marked { get; set; }
     [JsonPropertyName("marker_line")] public int? MarkerLine { get; set; }
     [JsonIgnore] public string Preview => (DeleteRequested ? "⚑ Delete request · " : "") + (Text.Split('\n', 2)[0] is { Length: > 0 } first ? first : "New note");
+    [JsonIgnore] public string SyncStatus { get; set; } = "Push or Pull this note from Monote Server.";
     [JsonIgnore] public string BodyPreview => string.Join("\n", Text.Split('\n').Skip(1).Where(line => !string.IsNullOrWhiteSpace(line)).Take(2));
     [JsonIgnore] public string PinGlyph => Pinned ? "📌" : "";
     [JsonIgnore] public string MarkerGlyph => Marked || MarkerLine is not null ? "⚑" : "";

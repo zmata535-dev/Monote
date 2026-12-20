@@ -285,7 +285,9 @@ def request_host(settings, push=False, notes=None):
         raise RuntimeError("No broadcaster set. Use Discover / connect first.")
     port = int(settings.get("port", DEFAULT_HTTP_PORT))
     url = f"http://{ip}:{port}/v1/{'sync' if push else 'notes'}"
-    body = json.dumps({"notes": notes or []}).encode("utf-8") if push else None
+    wire_notes = [{key: value for key, value in note.items() if key != "sync_status"}
+                  for note in (notes or []) if isinstance(note, dict)]
+    body = json.dumps({"notes": wire_notes}).encode("utf-8") if push else None
     req = urllib.request.Request(url, data=body,
                                  headers={"Content-Type": "application/json"} if push else {},
                                  method="POST" if push else "GET")
@@ -605,7 +607,7 @@ def read_menu(options, redraw=None):
 def note_color(text, color):
     try:
         red, green, blue = (int(color[i:i + 2], 16) for i in (1, 3, 5))
-        return f"\033[48;2;{red};{green};{blue}m\033[38;2;{255-red};{255-green};{255-blue}m{text}\033[0m"
+        return f"\033[38;2;{255-red};{255-green};{255-blue}m{text}\033[0m"
     except (TypeError, ValueError, IndexError):
         return text
 
@@ -746,6 +748,8 @@ def open_note(note, goto_marker=False):
         if len(body_lines) > viewport:
             print(f"\nLine {body_lines[offset][0] + 1} · view row {offset + 1}–{min(offset + viewport, len(body_lines))} of {len(body_lines)}")
         print("=" * 62)
+        if note.get("sync_status"):
+            print(note["sync_status"])
         print("   ".join((f"[{key} {label}]" if i == selected else f"{key} {label}")
                          for i, (key, label) in enumerate(actions)))
         print("Wheel/↑/↓ scroll · PgUp/PgDn page · ←/→ actions · Enter select · number runs · Esc back")
@@ -980,6 +984,9 @@ def main():
                     else:
                         note = None
                     if note:
+                        if message:
+                            note["sync_status"] = message
+                            save_notes(notes)
                         note = next((item for item in notes if item.get("id") == note.get("id")), None)
             elif choice == "2":
                 text = read_note_body()

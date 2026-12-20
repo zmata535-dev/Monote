@@ -358,11 +358,13 @@ public class ClientActivity extends Activity {
         int added = 0;
         JSONArray additions = new JSONArray();
         Set<String> acceptedDeletes = new HashSet<>();
+        Set<String> serverIds = new HashSet<>();
         List<JSONObject[]> conflicts = new ArrayList<>();
         for (int i = 0; i < remoteNotes.length(); i++) {
             JSONObject remote = remoteNotes.optJSONObject(i);
             if (remote == null) continue;
             String id = remote.optString("id");
+            serverIds.add(id);
             JSONObject local = byId.get(id);
             if (local == null) {
                 if (!remote.optBoolean("deleted", false)) {
@@ -376,6 +378,11 @@ public class ClientActivity extends Activity {
                 conflicts.add(new JSONObject[] { local, remote });
             }
         }
+        for (int i = 0; i < current.length(); i++) {
+            JSONObject local = current.optJSONObject(i);
+            if (local != null && local.optBoolean("delete_requested", false)
+                    && !serverIds.contains(local.optString("id"))) acceptedDeletes.add(local.optString("id"));
+        }
         if (!acceptedDeletes.isEmpty()) {
             JSONArray kept = new JSONArray();
             for (int i = 0; i < current.length(); i++) {
@@ -384,6 +391,12 @@ public class ClientActivity extends Activity {
             }
             current = kept;
             ClientData.save(this, current);
+            if (acceptedDeletes.contains(openNoteId)) {
+                openNoteId = null;
+                editingNote = false;
+                colorPickerOpen = false;
+                status.setText("Unapproved deletion requests with no server copy were discarded.");
+            }
         }
         if (additions.length() > 0) {
             notes = ClientData.mergeSaved(this, additions);
@@ -507,7 +520,22 @@ public class ClientActivity extends Activity {
                     return;
                 }
                 if (canonical == null) {
-                    runOnUiThread(() -> detailSyncStatus.setText("No server copy of this note was found."));
+                    if (snapshot.optBoolean("delete_requested", false)) {
+                        JSONArray current = ClientData.load(this), updated = new JSONArray();
+                        for (int i = 0; i < current.length(); i++) {
+                            JSONObject local = current.optJSONObject(i);
+                            if (local != null && !id.equals(local.optString("id"))) updated.put(local);
+                        }
+                        ClientData.save(this, updated);
+                        runOnUiThread(() -> {
+                            notes = updated;
+                            openNoteId = null;
+                            editingNote = false;
+                            colorPickerOpen = false;
+                            render();
+                            status.setText("Unapproved note was discarded; no server copy exists.");
+                        });
+                    } else runOnUiThread(() -> detailSyncStatus.setText("No server copy of this note was found."));
                     return;
                 }
                 JSONArray updated = replaceLocalNote(id, canonical);

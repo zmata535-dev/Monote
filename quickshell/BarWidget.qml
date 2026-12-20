@@ -74,6 +74,13 @@ BarWidget {
         statusKey = key
         statusArg = arg === undefined ? "" : String(arg)
         status = ""
+        var note = currentNote()
+        if (note && noteOpen) {
+            note.sync_status_key = key
+            note.sync_status_arg = statusArg
+            notes = notes.slice()
+            saveNotes()
+        }
     }
 
     function safeParse(raw, fallback) {
@@ -135,6 +142,8 @@ BarWidget {
         editOriginalUpdatedAt = note.updated_at
         editOriginalUpdatedBy = note.updated_by
         noteOpen = true
+        note.sync_status_key = "status.sync_hint"
+        note.sync_status_arg = ""
         syncEditorText()
         setEditMode(true)
         colorPickerOpen = false
@@ -148,6 +157,10 @@ BarWidget {
         }
         if (!found) return
         noteOpen = true
+        if (!notes[i].sync_status_key) {
+            notes[i].sync_status_key = "status.sync_hint"
+            notes = notes.slice()
+        }
         syncEditorText()
         setEditMode(false)
         colorPickerOpen = false
@@ -336,7 +349,16 @@ BarWidget {
             }
         } else {
             var found = (result.notes || []).find(function(item) { return item.id === result.id })
-            if (!found) setStatus("status.no_server_copy")
+            if (!found && currentNote() && currentNote().delete_requested === true) {
+                var missingId = currentNote().id
+                notes = notes.filter(function(item) { return item.id !== missingId })
+                selectedIndex = Math.max(0, Math.min(selectedIndex, notes.length - 1))
+                noteOpen = false
+                setEditMode(false)
+                syncEditorText()
+                saveNotes()
+                setStatus("status.delete_before_accept")
+            } else if (!found) setStatus("status.no_server_copy")
             else if (found.deleted) {
                 notes = notes.filter(function(item) { return item.id !== found.id })
                 selectedIndex = Math.max(0, Math.min(selectedIndex, notes.length - 1))
@@ -385,7 +407,21 @@ BarWidget {
     }
     function applyRefresh(remoteNotes) {
         var byId = {}
+        var serverIds = {}
+        var openId = root.currentNote() && root.noteOpen ? root.currentNote().id : ""
         for (var i = 0; i < notes.length; i++) byId[notes[i].id] = notes[i]
+        for (var i = 0; i < remoteNotes.length; i++) serverIds[remoteNotes[i].id] = true
+        var missingRequests = notes.filter(function(note) { return note.delete_requested === true && !serverIds[note.id] })
+        if (missingRequests.length) {
+            notes = notes.filter(function(note) { return !(note.delete_requested === true && !serverIds[note.id]) })
+            if (missingRequests.some(function(note) { return note.id === openId })) {
+                noteOpen = false
+                setEditMode(false)
+                syncEditorText()
+            }
+            selectedIndex = Math.max(0, Math.min(selectedIndex, notes.length - 1))
+            saveNotes()
+        }
         var added = 0
         var acceptedDeletes = 0
         var conflicts = []
@@ -422,7 +458,7 @@ BarWidget {
         pendingConflicts = conflicts
         if (!conflicts.length) {
             statusKey = ""
-            status = added > 0 ? ("Refreshed: " + added + " added.") : strings.t("status.refreshed")
+            status = missingRequests.length ? "Unapproved deletion requests with no server copy were discarded." : (added > 0 ? ("Refreshed: " + added + " added.") : strings.t("status.refreshed"))
         }
     }
     function resolveConflict(replace) {
@@ -1170,7 +1206,7 @@ BarWidget {
             Item {
                 id: editorFrame
                 width: parent.width
-                height: Math.min(Style.space(650), Math.max(Style.space(220), panelWindow.height - Style.space(300)))
+            height: Math.min(Style.space(900), Math.max(Style.space(220), panelWindow.height - Style.space(230)))
                 visible: root.noteOpen && !!root.currentNote()
                 clip: true
                 readonly property bool bodyOverflows: editor.contentHeight > editorFlickable.height + 1
@@ -1273,7 +1309,7 @@ BarWidget {
 
             Rectangle {
                 width: parent.width
-                visible: root.status.length > 0 || root.statusKey.length > 0
+                visible: root.noteOpen ? !!(root.currentNote() && root.currentNote().sync_status_key) : (root.status.length > 0 || root.statusKey.length > 0)
                 radius: Style.spacing.labelGap
                 color: Commons.Color.menu.selectedBackground
                 height: statusText.implicitHeight + Style.space(12)
@@ -1284,9 +1320,9 @@ BarWidget {
                     anchors.fill: parent
                     anchors.margins: Style.space(6)
                     textFormat: Text.PlainText
-                    text: root.statusKey
-                          ? (root.statusArg.length ? strings.t(root.statusKey).arg(root.statusArg) : strings.t(root.statusKey))
-                          : root.status
+                    text: root.noteOpen && root.currentNote() && root.currentNote().sync_status_key
+                          ? (root.currentNote().sync_status_arg ? strings.t(root.currentNote().sync_status_key).arg(root.currentNote().sync_status_arg) : strings.t(root.currentNote().sync_status_key))
+                          : (root.statusKey ? (root.statusArg.length ? strings.t(root.statusKey).arg(root.statusArg) : strings.t(root.statusKey)) : root.status)
                     color: Commons.Color.popups.text
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
