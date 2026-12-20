@@ -27,8 +27,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private const int DwmCaptionColor = 35;
     private const int DwmTextColor = 36;
     private static readonly string[] Colors = [
-        "#3F536B", "#554B68", "#6A4855", "#70533F", "#696139", "#3F6253", "#555B63", "#24272D",
-        "#6E737D", "#6B5B1E", "#223A5E", "#254D32", "#662B2B"
+        "#1D222A", "#2A1A23", "#4A1D24", "#473020", "#453A10", "#173322", "#192D4A", "#322640", "#40202B"
     ];
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(7) };
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -111,7 +110,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             if (File.Exists(NotesPath))
             {
                 var saved = JsonSerializer.Deserialize<List<Note>>(File.ReadAllText(NotesPath)) ?? [];
-                foreach (var note in saved.Where(n => !n.Deleted).OrderByDescending(n => n.Pinned).ThenByDescending(n => n.UpdatedAt)) Notes.Add(note);
+                foreach (var note in saved.Where(n => !n.Deleted || n.DeleteRequested).OrderByDescending(n => n.Pinned).ThenByDescending(n => n.UpdatedAt)) Notes.Add(note);
             }
             if (File.Exists(SettingsPath))
             {
@@ -184,6 +183,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         DetailPage.Visibility = Visibility.Visible;
         EditButton.Content = "✎";
         EditButton.ToolTip = "Edit note";
+        EditButton.IsEnabled = !note.DeleteRequested;
         AutomationProperties.SetName(EditButton, "Edit note");
         CancelButton.Visibility = Visibility.Collapsed;
         CopyButton.Visibility = Visibility.Visible;
@@ -191,6 +191,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         WindowTitle.Text = "Monote";
         UpdateMarkerActionVisibility();
         UpdatePinButton();
+        UpdateMarkerFlag();
         Dispatcher.BeginInvoke(UpdateEditorFades);
     }
 
@@ -201,6 +202,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         note.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         note.UpdatedBy = Environment.MachineName + ":windows";
         SaveLocal();
+        UpdateMarkerFlag();
     }
 
     private void HostBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -226,8 +228,30 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void UpdateMarkerActionVisibility()
     {
         var hasMarker = SelectedNote?.MarkerLine is not null;
-        SetMarkerButton.Visibility = Visibility.Visible;
-        GotoMarkerButton.Visibility = hasMarker ? Visibility.Visible : Visibility.Collapsed;
+        var deleteRequested = SelectedNote?.DeleteRequested == true;
+        SetMarkerButton.Visibility = deleteRequested ? Visibility.Collapsed : Visibility.Visible;
+        GotoMarkerButton.Visibility = hasMarker && !deleteRequested ? Visibility.Visible : Visibility.Collapsed;
+        ColorButton.IsEnabled = !deleteRequested;
+        PinButton.IsEnabled = !deleteRequested;
+        DeleteButton.IsEnabled = !deleteRequested;
+    }
+
+    private void UpdateMarkerFlag()
+    {
+        if (SelectedNote?.MarkerLine is not int line || Editor.LineCount <= 0)
+        {
+            MarkerFlag.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var index = Editor.GetCharacterIndexFromLineIndex(Math.Clamp(line, 0, Editor.LineCount - 1));
+        var rect = Editor.GetRectFromCharacterIndex(index);
+        if (rect.IsEmpty)
+        {
+            MarkerFlag.Visibility = Visibility.Collapsed;
+            return;
+        }
+        MarkerFlag.Margin = new Thickness(3, Math.Max(0, rect.Top), 0, 0);
+        MarkerFlag.Visibility = Visibility.Visible;
     }
 
     private void UpdatePinButton()
@@ -289,13 +313,22 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void Delete_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedNote is not { } note) return;
-        Notes.Remove(note);
-        NotesList.SelectedIndex = -1;
-        DetailPage.Visibility = Visibility.Collapsed;
-        ListPage.Visibility = Visibility.Visible;
-        WindowTitle.Text = "Monote";
+        if (note.DeleteRequested) { SetStatus("Deletion request is already pending."); return; }
+        note.Deleted = true;
+        note.DeleteRequested = true;
+        note.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        note.UpdatedBy = Environment.MachineName + ":windows";
+        _editing = false;
+        Editor.IsReadOnly = true;
+        EditButton.IsEnabled = false;
+        ColorButton.IsEnabled = false;
+        PinButton.IsEnabled = false;
+        DeleteButton.IsEnabled = false;
+        UpdateMarkerActionVisibility();
+        CancelButton.Visibility = Visibility.Collapsed;
+        CopyButton.Visibility = Visibility.Visible;
         SaveLocal();
-        SetStatus("Note removed from this device.");
+        SetStatus("Deletion request ready. Push this note for server approval.");
     }
 
     private void ApplyColor(string color)
@@ -355,6 +388,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 if (!byId.TryGetValue(remote.Id, out var local))
                 {
                     if (!remote.Deleted) { Notes.Add(remote); added++; }
+                    continue;
+                }
+                if (local.DeleteRequested && remote.Deleted)
+                {
+                    Notes.Remove(local);
+                    if (ReferenceEquals(SelectedNote, local))
+                    {
+                        NotesList.SelectedIndex = -1;
+                        DetailPage.Visibility = Visibility.Collapsed;
+                        ListPage.Visibility = Visibility.Visible;
+                    }
+                    replaced++;
                     continue;
                 }
                 if (local.UpdatedAt == remote.UpdatedAt) continue;
@@ -530,6 +575,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     NotesList.SelectedIndex = Notes.Count == 0 ? -1 : Math.Clamp(NotesList.SelectedIndex, 0, Notes.Count - 1);
                     SetStatus("This note was deleted on Monote Server.");
                 }
+                else if (canonical is null && selected.DeleteRequested)
+                {
+                    Notes.Remove(selected);
+                    NotesList.SelectedIndex = Notes.Count == 0 ? -1 : Math.Clamp(NotesList.SelectedIndex, 0, Notes.Count - 1);
+                    DetailPage.Visibility = Visibility.Collapsed;
+                    ListPage.Visibility = Visibility.Visible;
+                    SetStatus("Unapproved note was discarded.");
+                }
                 else
                 {
                     SetStatus("Pushed; waiting for server confirmation.");
@@ -553,7 +606,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     var index = Notes.IndexOf(selected);
                     Notes[index] = remote;
                     NotesList.SelectedItem = remote;
+                    EditButton.IsEnabled = !remote.DeleteRequested;
                     UpdateMarkerActionVisibility();
+                    UpdateMarkerFlag();
                     SetStatus("Pulled this note from Monote Server.");
                 }
             }
@@ -581,6 +636,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         SaveLocal();
         UpdateMarkerActionVisibility();
         UpdatePinButton();
+        UpdateMarkerFlag();
+        NotesList.Items.Refresh();
         SetStatus($"Marker set at line {note.MarkerLine + 1}.");
     }
 
@@ -596,6 +653,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void Edit_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedNote is not { } note) return;
+        if (note.DeleteRequested) return;
         if (!_editing)
         {
             _editOriginal = note.Text;
@@ -639,6 +697,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var overflows = Editor.ExtentHeight > Editor.ViewportHeight + 1;
         EditorTopFade.Visibility = overflows && Editor.VerticalOffset > 1 ? Visibility.Visible : Visibility.Collapsed;
         EditorBottomFade.Visibility = overflows && Editor.VerticalOffset + Editor.ViewportHeight < Editor.ExtentHeight - 1 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateMarkerFlag();
     }
 
     private void Back_Click(object sender, RoutedEventArgs e)
@@ -686,8 +745,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             WindowTitle.Foreground = titleText;
             TitleCloseButton.Foreground = titleText;
             StatusBarToggleButton.Foreground = titleText;
-            Editor.Foreground = titleText;
-            Editor.CaretBrush = titleText;
+            var noteText = (Brush)new NoteTextColorConverter().Convert(hex, typeof(Brush), null!, System.Globalization.CultureInfo.InvariantCulture);
+            Editor.Foreground = noteText;
+            Editor.CaretBrush = noteText;
         }
         catch { /* Older Windows versions ignore caption-color attributes. */ }
     }
@@ -701,22 +761,25 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 public sealed class Note : INotifyPropertyChanged
 {
     private string _text = "";
-    private string _color = "#554B68";
+    private string _color = "#2A1A23";
     private long _updatedAt;
     private bool _pinned;
+    private bool _deleteRequested;
     public event PropertyChangedEventHandler? PropertyChanged;
     [JsonPropertyName("id")] public string Id { get; set; } = Guid.NewGuid().ToString();
     [JsonPropertyName("text")] public string Text { get => _text; set { _text = value ?? ""; Changed(); Changed(nameof(Preview)); } }
-    [JsonPropertyName("color")] public string Color { get => _color; set { _color = value ?? "#554B68"; Changed(); } }
+    [JsonPropertyName("color")] public string Color { get => _color; set { _color = value ?? "#2A1A23"; Changed(); } }
     [JsonPropertyName("deleted")] public bool Deleted { get; set; }
+    [JsonPropertyName("delete_requested")] public bool DeleteRequested { get => _deleteRequested; set { _deleteRequested = value; Changed(); Changed(nameof(Preview)); } }
     [JsonPropertyName("pinned")] public bool Pinned { get => _pinned; set { _pinned = value; Changed(); Changed(nameof(PinGlyph)); } }
     [JsonPropertyName("updated_at")] public long UpdatedAt { get => _updatedAt; set { _updatedAt = value; Changed(); Changed(nameof(UpdatedLabel)); } }
     [JsonPropertyName("updated_by")] public string UpdatedBy { get; set; } = "";
     [JsonPropertyName("marked")] public bool Marked { get; set; }
     [JsonPropertyName("marker_line")] public int? MarkerLine { get; set; }
-    [JsonIgnore] public string Preview => Text.Split('\n', 2)[0] is { Length: > 0 } first ? first : "New note";
+    [JsonIgnore] public string Preview => (DeleteRequested ? "⚑ Delete request · " : "") + (Text.Split('\n', 2)[0] is { Length: > 0 } first ? first : "New note");
     [JsonIgnore] public string BodyPreview => string.Join("\n", Text.Split('\n').Skip(1).Where(line => !string.IsNullOrWhiteSpace(line)).Take(2));
     [JsonIgnore] public string PinGlyph => Pinned ? "📌" : "";
+    [JsonIgnore] public string MarkerGlyph => Marked || MarkerLine is not null ? "⚑" : "";
     [JsonIgnore] public string UpdatedLabel => DateTimeOffset.FromUnixTimeMilliseconds(Math.Max(0, UpdatedAt)).ToLocalTime().ToString("g");
     private void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
@@ -725,7 +788,21 @@ public sealed class NoteColorConverter : System.Windows.Data.IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
     {
-        try { return (Brush)new BrushConverter().ConvertFromString(value?.ToString() ?? "#554B68")!; }
+        try { return (Brush)new BrushConverter().ConvertFromString(value?.ToString() ?? "#2A1A23")!; }
+        catch { return Brushes.White; }
+    }
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
+}
+
+public sealed class NoteTextColorConverter : System.Windows.Data.IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+    {
+        try
+        {
+            var color = (Color)ColorConverter.ConvertFromString(value?.ToString() ?? "#2A1A23")!;
+            return new SolidColorBrush(Color.FromRgb((byte)(255 - color.R), (byte)(255 - color.G), (byte)(255 - color.B)));
+        }
         catch { return Brushes.White; }
     }
     public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();

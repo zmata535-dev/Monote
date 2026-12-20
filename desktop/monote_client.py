@@ -19,11 +19,8 @@ from pathlib import Path
 
 DISCOVERY_PORT = 45454
 DEFAULT_HTTP_PORT = 45455
-COLORS = ["#FFF2A8", "#FFD6E7", "#D7F5D0", "#D9E9FF", "#E9DCFF", "#FFE0BD",
-          "#CFFAFE", "#FCE7F3", "#E2F0CB", "#FFE4E1", "#E0F2FE", "#F3E8FF",
-          "#FEF3C7", "#DCFCE7", "#F1F5F9", "#FECACA"]
-COLOR_NAMES = ["Butter", "Pink", "Green", "Blue", "Lavender", "Peach", "Aqua", "Rose",
-               "Lime", "Blush", "Sky", "Lilac", "Amber", "Mint", "Cloud", "Coral"]
+COLORS = ["#1D222A", "#2A1A23", "#4A1D24", "#473020", "#453A10", "#173322", "#192D4A", "#322640", "#40202B"]
+COLOR_NAMES = ["Charcoal", "Raisin", "Burgundy", "Umber", "Ochre", "Forest", "Navy", "Purple", "Wine"]
 DEVICE = platform.node() or "desktop-client"
 APP_VERSION = "1.1.0"
 RELEASES_API = "https://api.github.com/repos/zmata535-dev/Monote/releases/latest"
@@ -85,7 +82,7 @@ def replace_notes(server_notes):
 
 
 def visible_notes(notes):
-    return [note for note in notes if not note.get("deleted", False)]
+    return [note for note in notes if not note.get("deleted", False) or note.get("delete_requested", False)]
 
 
 def make_note(text, color, old=None, deleted=False):
@@ -608,7 +605,7 @@ def read_menu(options, redraw=None):
 def note_color(text, color):
     try:
         red, green, blue = (int(color[i:i + 2], 16) for i in (1, 3, 5))
-        return f"\033[38;2;{red};{green};{blue}m{text}\033[0m"
+        return f"\033[48;2;{red};{green};{blue}m\033[38;2;{255-red};{255-green};{255-blue}m{text}\033[0m"
     except (TypeError, ValueError, IndexError):
         return text
 
@@ -659,7 +656,7 @@ def draw(notes, settings, message="", selected=0):
             preview = preview[:max(1, width - 1)] + "…"
         if "\n" in body:
             preview += " …"
-        marker = "★ " if note.get("marked", False) or note.get("marker_line") is not None else ""
+        marker = "⚑ DELETE · " if note.get("delete_requested", False) else ("⚑ " if note.get("marked", False) or note.get("marker_line") is not None else "")
         print(f"{index:>2}. {marker}" + note_color(preview, note.get("color", COLORS[0])))
     print("=" * 62)
     for index, (key, label) in enumerate(MAIN_MENU):
@@ -684,7 +681,8 @@ def choose_note(notes, prompt="Choose a note"):
             preview = body.splitlines()[0] if body.splitlines() else "(empty note)"
             marker = "> " if index == selected else "  "
             star = "★ " if note.get("marked", False) or note.get("marker_line") is not None else ""
-            print(f"{marker}{index + 1:>2}. {star}" + note_color(preview, note.get("color", COLORS[0])))
+            request_flag = "⚑ " if note.get("delete_requested", False) else ""
+            print(f"{marker}{index + 1:>2}. {request_flag}{star}" + note_color(preview, note.get("color", COLORS[0])))
         key = read_key()
         if key.lower() == "q":
             raise QuitRequested
@@ -706,10 +704,13 @@ def open_note(note, goto_marker=False):
         marker_line = int(marker_line) if marker_line is not None else None
     except (TypeError, ValueError):
         marker_line = None
-    actions = [("1", "Edit"), ("2", "Background"),
-               ("3", "Goto mark" if marker_line is not None else "Set marker"),
-               ("4", "Delete"), ("5", "Push"), ("6", "Pull"),
-               ("7", "Back")]
+    if note.get("delete_requested", False):
+        actions = [("5", "Push deletion request"), ("6", "Pull / restore"), ("7", "Back")]
+    else:
+        actions = [("1", "Edit"), ("2", "Background"),
+                   ("3", "Goto mark" if marker_line is not None else "Set marker"),
+                   ("4", "Delete"), ("5", "Push"), ("6", "Pull"),
+                   ("7", "Back")]
     body = str(note.get("text", ""))
     width = max(24, shutil.get_terminal_size(fallback=(80, 24)).columns - 4)
     body_lines = []
@@ -729,14 +730,16 @@ def open_note(note, goto_marker=False):
         max_offset = max(0, len(body_lines) - viewport)
         offset = min(max(offset, 0), max_offset)
         color = note.get("color", COLORS[0])
-        marker = " ★ MARKED" if note.get("marked", False) or marker_line is not None else ""
+        marker = " ⚑ DELETE REQUEST" if note.get("delete_requested", False) else (" ⚑ MARKED" if note.get("marked", False) or marker_line is not None else "")
         print("MONOTE NOTE" + marker)
         print("=" * 62)
         visible = body_lines[offset:offset + viewport]
         for row, (line_number, line) in enumerate(visible):
-            prefix = "▶ " if line_number == marker_line and (row == 0 or visible[row - 1][0] != line_number) else "  "
+            prefix = "  "
             if line_number == marker_line:
-                rendered_line = f"\033[48;2;255;232;150m\033[38;2;32;32;32m{line}\033[0m"
+                show_flag = row == 0 or visible[row - 1][0] != line_number
+                prefix = "\033[38;2;53;208;127m⚑ \033[0m" if show_flag else "  "
+                rendered_line = note_color(line, color)
             else:
                 rendered_line = note_color(line, color)
             print(prefix + rendered_line)
@@ -800,7 +803,7 @@ def confirm_delete():
     options = [("1", "Keep note"), ("2", "Delete note")]
     def redraw(selected):
         clear_screen()
-        print("DELETE NOTE?\nThis will remove the note from this device.\n")
+        print("DELETE NOTE?\nThis prepares a server deletion request.\n")
         for i, (key, label) in enumerate(options):
             prefix = "> " if i == selected else "  "
             print(f"{prefix}{key} {label}")
@@ -925,17 +928,39 @@ def main():
                             message = "Delete canceled."
                             continue
                         tombstone = make_note(note.get("text", ""), note.get("color", COLORS[0]), note, True)
+                        tombstone["delete_requested"] = True
                         notes = merge_notes(notes, [tombstone])
                         save_notes(notes)
-                        note = None
-                        message = "Note deleted. Push to sync the deletion."
+                        note = tombstone
+                        message = "Deletion request ready. Push it for server approval."
                     elif action == "5":
-                        notes = replace_notes(request_host(settings, push=True, notes=[note]))
+                        pushed = note
+                        server_notes = request_host(settings, push=True, notes=[pushed])
+                        if pushed.get("delete_requested", False):
+                            canonical = next((item for item in server_notes if item.get("id") == pushed.get("id")), None)
+                            if canonical is None:
+                                notes = [item for item in notes if item.get("id") != pushed.get("id")]
+                                note = None
+                                message = "Unapproved note was discarded."
+                            elif canonical.get("deleted", False):
+                                notes = [item for item in notes if item.get("id") != pushed.get("id")]
+                                note = None
+                                message = "Deletion accepted by Monote Server."
+                            else:
+                                notes = merge_notes(server_notes, [pushed])
+                                note = pushed
+                                message = "Deletion request pushed; waiting for server approval."
+                        else:
+                            canonical = next((item for item in server_notes if item.get("id") == pushed.get("id")), None)
+                            if canonical and canonical.get("deleted", False):
+                                notes = [item for item in notes if item.get("id") != pushed.get("id")]
+                                note = None
+                                message = "This note was deleted on Monote Server."
+                            else:
+                                notes = merge_notes(server_notes, [pushed])
+                                note = pushed
+                                message = "Pushed this note; waiting for server approval."
                         save_notes(notes)
-                        note = next((item for item in notes if item.get("id") == note.get("id")), None)
-                        if note and note.get("deleted", False):
-                            note = None
-                        message = "Pushed this note; refreshed from the server's authoritative set."
                     elif action == "6":
                         server_notes = request_host(settings)
                         server_note = next((item for item in server_notes

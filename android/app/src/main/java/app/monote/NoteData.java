@@ -13,8 +13,8 @@ import java.util.UUID;
 
 final class NoteData {
     static final String PREFS="monote_data", KEY="notes", PENDING_KEY="pending_pushes";
-    static final String[] COLORS={"#3F536B","#554B68","#6A4855","#70533F","#696139","#3F6253","#555B63","#24272D","#6E737D","#6B5B1E","#223A5E","#254D32","#662B2B"};
-    static final String[] COLOR_NAMES={"Blue","Lavender","Pink","Peach","Yellow","Mint","Gray","Black","Dark White","Dark Yellow","Dark Blue","Dark Green","Dark Red"};
+    static final String[] COLORS={"#1D222A","#2A1A23","#4A1D24","#473020","#453A10","#173322","#192D4A","#322640","#40202B"};
+    static final String[] COLOR_NAMES={"Charcoal","Raisin","Burgundy","Umber","Ochre","Forest","Navy","Purple","Wine"};
     static JSONArray load(Context c){try{return new JSONArray(c.getSharedPreferences(PREFS,0).getString(KEY,"[]"));}catch(Exception e){return new JSONArray();}}
     static void save(Context c,JSONArray notes){c.getSharedPreferences(PREFS,0).edit().putString(KEY,notes.toString()).apply();}
     static synchronized JSONArray loadPendingPushes(Context c){try{return new JSONArray(c.getSharedPreferences(PREFS,0).getString(PENDING_KEY,"[]"));}catch(Exception e){return new JSONArray();}}
@@ -22,17 +22,48 @@ final class NoteData {
     static synchronized JSONArray queueClientPushes(Context c,JSONArray incoming){
         JSONArray current=load(c), pending=loadPendingPushes(c);
         Map<String,JSONObject> byId=new HashMap<>();
+        Map<String,JSONObject> currentById=new HashMap<>();
+        for(int i=0;i<current.length();i++){JSONObject n=current.optJSONObject(i);if(n!=null){String id=n.optString("id","");if(!id.isEmpty())currentById.put(id,n);}}
         for(int i=0;i<pending.length();i++){JSONObject p=pending.optJSONObject(i);if(p!=null){String id=p.optString("id","");if(!id.isEmpty())byId.put(id,p);}}
         for(int i=0;i<incoming.length();i++){
             JSONObject client=incoming.optJSONObject(i);if(client==null)continue;
             String id=client.optString("id","");if(id.isEmpty())continue;
-            try{JSONObject copy=new JSONObject(client.toString());copy.put("received_at",now());byId.put(id,copy);}catch(Exception ignored){}
+            try{
+                JSONObject previous=byId.get(id);
+                JSONObject canonical=currentById.get(id);
+                if(canonical==null&&client.optBoolean("deleted",false)){
+                    byId.remove(id);
+                    continue;
+                }
+                JSONObject copy=previous==null||canonical==null
+                        ?new JSONObject(client.toString())
+                        :mergePendingPush(previous,client,canonical);
+                copy.put("received_at",now());
+                byId.put(id,copy);
+            }catch(Exception ignored){}
         }
         ArrayList<JSONObject> sorted=new ArrayList<>(byId.values());
         Collections.sort(sorted,Comparator.comparingLong((JSONObject n)->n.optLong("received_at",0)).reversed());
         JSONArray out=new JSONArray();for(JSONObject n:sorted)out.put(n);
         savePendingPushes(c,out);
         return current;
+    }
+    private static JSONObject mergePendingPush(JSONObject pending,JSONObject incoming,JSONObject canonical)throws Exception{
+        JSONObject merged=new JSONObject(pending.toString());
+        String[] fields={"text","color","marker_line","marked","pinned"};
+        for(String field:fields){
+            if(incoming.has(field)&&!sameJsonField(incoming,canonical,field))merged.put(field,incoming.opt(field));
+        }
+        if(incoming.optBoolean("deleted",false))merged.put("deleted",true);
+        merged.put("updated_at",Math.max(pending.optLong("updated_at",0),incoming.optLong("updated_at",0)));
+        merged.put("updated_by",incoming.optString("updated_by",pending.optString("updated_by","")));
+        return merged;
+    }
+    private static boolean sameJsonField(JSONObject left,JSONObject right,String field){
+        if(left.has(field)!=right.has(field))return false;
+        if(!left.has(field))return true;
+        Object a=left.opt(field),b=right.opt(field);
+        return a==JSONObject.NULL?b==JSONObject.NULL:a!=null&&a.equals(b);
     }
     static synchronized JSONArray acceptPendingPush(Context c,String id){
         JSONArray pending=loadPendingPushes(c), remaining=new JSONArray();
@@ -55,7 +86,7 @@ final class NoteData {
         savePendingPushes(c,remaining);
     }
     static synchronized JSONArray mergeSaved(Context c,JSONArray incoming){JSONArray merged=merge(load(c),incoming);save(c,merged);return merged;}
-    /** Clients may add new notes and push content, color, and marker metadata for non-deleted notes. */
+    /** Accepted client pushes update content and metadata for non-deleted notes. */
     static synchronized JSONArray syncClientSaved(Context c,JSONArray incoming){
         JSONArray current=load(c), additions=new JSONArray();
         Map<String,Integer> positions=new HashMap<>();
@@ -64,11 +95,18 @@ final class NoteData {
             JSONObject client=incoming.optJSONObject(i);if(client==null)continue;
             String id=client.optString("id","");if(id.isEmpty())continue;
             Integer position=positions.get(id);
-            if(position==null){positions.put(id,current.length()+additions.length());additions.put(client);continue;}
+            if(position==null){if(!client.optBoolean("deleted",false)){positions.put(id,current.length()+additions.length());additions.put(client);}continue;}
             if(position>=current.length())continue;
             JSONObject old=current.optJSONObject(position);if(old==null||old.optBoolean("deleted",false))continue;
             try{
                 JSONObject updated=new JSONObject(old.toString());boolean changed=false;
+                if(client.optBoolean("deleted",false)){
+                    updated.put("deleted",true);
+                    updated.put("updated_at",Math.max(now(),old.optLong("updated_at",0)+1));
+                    updated.put("updated_by","monote-server");
+                    current.put(position,updated);
+                    continue;
+                }
                 if(client.has("text")){
                     String nextText=client.optString("text","");
                     if(!nextText.equals(updated.optString("text",""))){updated.put("text",nextText);changed=true;}

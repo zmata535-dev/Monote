@@ -55,10 +55,11 @@
               </DataTrigger></Style.Triggers>
             </Style></Border.Style>
             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <StackPanel><TextBlock Text="{Binding Preview}" Foreground="#F1F3F7" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Text="{Binding BodyPreview}" Foreground="#C4CBD6" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="34" Margin="0,3,0,0"/>
-                <TextBlock Text="{Binding UpdatedLabel}" Foreground="#A5A8B2" FontSize="11" Margin="0,4,0,0"/></StackPanel>
+              <StackPanel><TextBlock Text="{Binding Preview}" Foreground="{Binding Color, Converter={StaticResource NoteTextColorConverter}}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding BodyPreview}" Foreground="{Binding Color, Converter={StaticResource NoteTextColorConverter}}" Opacity="0.8" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="34" Margin="0,3,0,0"/>
+                <TextBlock Text="{Binding UpdatedLabel}" Foreground="{Binding Color, Converter={StaticResource NoteTextColorConverter}}" Opacity="0.65" FontSize="11" Margin="0,4,0,0"/></StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="10,0,0,0">
+                <TextBlock Text="{Binding MarkerGlyph}" Foreground="#35D07F" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0" AutomationProperties.Name="Marked line"/>
                 <TextBlock Text="{Binding PinGlyph}" Foreground="{StaticResource Accent}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0" Effect="{StaticResource PinGlyphShadow}" AutomationProperties.Name="Pinned note"/>
                 <Button Content="📋" ToolTip="Copy note" AutomationProperties.Name="Copy note" Padding="6,2" Margin="0" FontSize="13" Tag="{Binding}" Click="CopyNote_Click"/>
               </StackPanel>
@@ -80,7 +81,7 @@
         <Button x:Name="GotoMarkerButton" Content="↧" ToolTip="Go to mark" AutomationProperties.Name="Go to mark" Padding="0,2,0,0" Click="GotoMarker_Click"/>
         <Button x:Name="ColorButton" Content="🖌" ToolTip="Choose note color" AutomationProperties.Name="Choose note color" Padding="0,2,0,0" Click="ColorToggle_Click"/>
         <Button x:Name="PinButton" Content="📌" ToolTip="Pin note" AutomationProperties.Name="Pin note" Padding="0,2,0,0" Effect="{StaticResource PinGlyphShadow}" Click="Pin_Click"/>
-        <Button Content="🗑" ToolTip="Delete note" AutomationProperties.Name="Delete note" Padding="0,2,0,0" Click="Delete_Click"/>
+        <Button x:Name="DeleteButton" Content="🗑" ToolTip="Delete note" AutomationProperties.Name="Delete note" Padding="0,2,0,0" Click="Delete_Click"/>
       </UniformGrid>
       <Border x:Name="ColorPickerCard" Grid.Row="1" Margin="0,0,0,10" Padding="10,8" Background="{StaticResource Surface}" BorderBrush="#484B57" BorderThickness="1" CornerRadius="7" Visibility="Collapsed">
         <StackPanel>
@@ -88,18 +89,21 @@
           <WrapPanel x:Name="PalettePanel" VerticalAlignment="Center" />
         </StackPanel>
       </Border>
-      <Border x:Name="EditorFrame" Grid.Row="2" Background="#554B68" CornerRadius="7" ClipToBounds="True">
+      <Border x:Name="EditorFrame" Grid.Row="2" Background="#2A1A23" CornerRadius="7" ClipToBounds="True">
         <Grid>
           <TextBox x:Name="Editor" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap"
-                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" FontSize="16" Padding="16"
-                   BorderThickness="0" Background="Transparent" Foreground="#D3D3D3" CaretBrush="#F1F3F7"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" FontSize="16" Padding="34,16,16,16"
+                   BorderThickness="0" Background="Transparent" Foreground="#D5E5DC" CaretBrush="#D5E5DC"
                    ScrollViewer.ScrollChanged="Editor_ScrollChanged"
                    TextChanged="Editor_TextChanged" IsReadOnly="True"/>
+          <TextBlock x:Name="MarkerFlag" Text="⚑" Foreground="#35D07F" FontSize="18" FontWeight="Bold"
+                     HorizontalAlignment="Left" VerticalAlignment="Top" Margin="3,16,0,0"
+                     IsHitTestVisible="False" Visibility="Collapsed" Panel.ZIndex="2"/>
           <Border x:Name="EditorTopFade" Height="32" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed">
             <Border.Background>
               <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#FF14161A" Offset="0.0"/>
-                <GradientStop Color="#9914161A" Offset="0.55"/>
+                <GradientStop Color="#D2000000" Offset="0.0"/>
+                <GradientStop Color="#8C000000" Offset="0.55"/>
                 <GradientStop Color="#0014161A" Offset="1.0"/>
               </LinearGradientBrush>
             </Border.Background>
@@ -108,8 +112,8 @@
             <Border.Background>
               <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Color="#0014161A" Offset="0.0"/>
-                <GradientStop Color="#9914161A" Offset="0.45"/>
-                <GradientStop Color="#FF14161A" Offset="1.0"/>
+                <GradientStop Color="#8C000000" Offset="0.45"/>
+                <GradientStop Color="#D2000000" Offset="1.0"/>
               </LinearGradientBrush>
             </Border.Background>
           </Border>

@@ -5,6 +5,7 @@
              StartupUri="MainWindow.xaml">
   <Application.Resources>
     <local:NoteColorConverter x:Key="NoteColorConverter" />
+    <local:NoteTextColorConverter x:Key="NoteTextColorConverter" />
     <SolidColorBrush x:Key="AppBackground" Color="#191B22" />
     <SolidColorBrush x:Key="Surface" Color="#242731" />
     <SolidColorBrush x:Key="Foreground" Color="#F3F3F5" />

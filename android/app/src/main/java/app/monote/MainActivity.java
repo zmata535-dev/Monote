@@ -10,7 +10,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.text.SpannableString;
+import android.text.SpannableStringBuilder;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
 import android.os.*;
@@ -29,7 +29,6 @@ public class MainActivity extends Activity {
     private static final int BUTTON_BORDER = Color.rgb(86, 104, 138);
     private static final int BORDER_COLOR = Color.rgb(72, 75, 87);
     private static final int TEXT_PRIMARY = Color.rgb(241, 243, 247);
-    private static final int TEXT_BODY = Color.rgb(211, 211, 211);
     private static final int TEXT_MUTED = Color.rgb(165, 168, 178);
     private static final int ACCENT_COLOR = Color.rgb(169, 151, 242);
 
@@ -72,6 +71,7 @@ public class MainActivity extends Activity {
     }
 
     private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
+    private int invertedColor(int color) { return Color.rgb(255 - Color.red(color), 255 - Color.green(color), 255 - Color.blue(color)); }
     private TextView label(String text, int size) {
         TextView t = new TextView(this);
         t.setText(text);
@@ -102,6 +102,8 @@ public class MainActivity extends Activity {
         swipe.setColorSchemeColors(ACCENT_COLOR);
         pageScroll = new ScrollView(this);
         pageScroll.setFillViewport(true);
+        pageScroll.setVerticalFadingEdgeEnabled(true);
+        pageScroll.setFadingEdgeLength(dp(28));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(18), dp(10), dp(18), dp(96));
@@ -324,13 +326,16 @@ public class MainActivity extends Activity {
 
                 LinearLayout info = new LinearLayout(this);
                 info.setOrientation(LinearLayout.VERTICAL);
-                TextView pTitle = label(pushLines.length > 0 && !pushLines[0].isEmpty() ? pushLines[0] : "New note", 15);
+                boolean deleteRequest = pushed.optBoolean("deleted", false);
+                TextView pTitle = label((deleteRequest ? "⚑ DELETE REQUEST · " : "") + (pushLines.length > 0 && !pushLines[0].isEmpty() ? pushLines[0] : "New note"), 15);
+                pTitle.setTextColor(invertedColor(bgColor));
                 pTitle.setTypeface(null, Typeface.BOLD);
                 info.addView(pTitle);
                 String pBody = pushLines.length > 1 ? String.join("\n", Arrays.copyOfRange(pushLines, 1, Math.min(pushLines.length, 3))).trim() : "";
                 if (!pBody.isEmpty()) {
                     TextView pExcerpt = label(pBody, 12);
-                    pExcerpt.setTextColor(Color.rgb(196, 203, 214));
+                    pExcerpt.setTextColor(invertedColor(bgColor));
+                    pExcerpt.setAlpha(0.8f);
                     pExcerpt.setMaxLines(2);
                     info.addView(pExcerpt);
                 }
@@ -387,11 +392,13 @@ public class MainActivity extends Activity {
             JSONObject note = visible.optJSONObject(i);
             if (note == null) continue;
             String id = note.optString("id"), color = note.optString("color", NoteData.COLORS[1]);
+            int cardColor;
+            try { cardColor = Color.parseColor(color); }
+            catch (Exception ex) { cardColor = Color.parseColor(NoteData.COLORS[1]); }
             LinearLayout card = new LinearLayout(this);
             card.setGravity(Gravity.CENTER_VERTICAL);
             card.setPadding(dp(14), dp(12), dp(14), dp(12));
-            try { card.setBackground(rounded(Color.parseColor(color), 10)); }
-            catch (Exception ex) { card.setBackground(rounded(Color.parseColor(NoteData.COLORS[1]), 10)); }
+            card.setBackground(rounded(cardColor, 10));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
             cp.setMargins(0, 0, 0, dp(8));
             list.addView(card, cp);
@@ -409,12 +416,12 @@ public class MainActivity extends Activity {
             });
             card.setOnLongClickListener(v -> { copyNote(body); return true; });
             TextView heading = label(lines.length > 0 && !lines[0].isEmpty() ? lines[0] : "New note", 16);
-            heading.setTextColor(TEXT_PRIMARY);
+            heading.setTextColor(invertedColor(cardColor));
             heading.setTypeface(null, Typeface.BOLD);
             copy.addView(heading);
             String preview = lines.length > 1 ? String.join("\n", Arrays.copyOfRange(lines, 1, Math.min(lines.length, 3))).trim() : "";
             TextView excerpt = label(preview.isEmpty() ? "Open note" : preview, 13);
-            excerpt.setTextColor(Color.rgb(196, 203, 214));
+            excerpt.setTextColor(invertedColor(cardColor));
             excerpt.setMaxLines(2);
             copy.addView(excerpt);
             card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
@@ -424,9 +431,9 @@ public class MainActivity extends Activity {
                 pin.setTextColor(ACCENT_COLOR);
                 pin.setContentDescription("Pinned note");
                 card.addView(pin);
-            } else if (note.optBoolean("marked", false)) {
+            } else if (note.optBoolean("marked", false) || (note.has("marker_line") && !note.isNull("marker_line"))) {
                 TextView marker = label("⚑", 18);
-                marker.setTextColor(Color.rgb(255, 220, 120));
+                marker.setTextColor(Color.rgb(53, 208, 127));
                 card.addView(marker);
             }
         }
@@ -477,6 +484,7 @@ public class MainActivity extends Activity {
         paper.setOrientation(LinearLayout.VERTICAL);
         paper.setPadding(dp(18), dp(18), dp(18), dp(18));
         paper.setBackground(rounded(noteColor, 12));
+        int noteTextColor = invertedColor(noteColor);
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
         pp.setMargins(0, dp(4), 0, dp(14));
         list.addView(paper, pp);
@@ -485,7 +493,7 @@ public class MainActivity extends Activity {
             detailEditor = new EditText(this);
             detailEditor.setHint("Write a note…");
             detailEditor.setHintTextColor(TEXT_MUTED);
-            detailEditor.setTextColor(TEXT_BODY);
+            detailEditor.setTextColor(noteTextColor);
             detailEditor.setTextSize(17);
             detailEditor.setBackground(null);
             detailEditor.setGravity(Gravity.TOP | Gravity.START);
@@ -493,11 +501,11 @@ public class MainActivity extends Activity {
             detailEditor.setMinLines(8);
             detailEditor.setText(note.optString("text"));
             detailEditor.setSelection(detailEditor.getText().length());
-            paper.addView(detailEditor, new LinearLayout.LayoutParams(-1, -2));
+            addEditorWithMarker(paper, detailEditor, note);
             detailBody = null;
         } else {
             detailBody = label(note.optString("text"), 17);
-            detailBody.setTextColor(TEXT_BODY);
+            detailBody.setTextColor(noteTextColor);
             detailBody.setTextIsSelectable(true);
             detailBody.setGravity(Gravity.TOP | Gravity.START);
             detailBody.setText(markedBody(note));
@@ -583,10 +591,47 @@ public class MainActivity extends Activity {
         int end = text.indexOf('\n', start);
         if (end < 0) end = text.length(); else end++;
         if (target < 0 || start >= end) return text;
-        SpannableString marked = new SpannableString(text);
-        marked.setSpan(new BackgroundColorSpan(Color.rgb(255, 232, 150)), start, end, SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
-        marked.setSpan(new ForegroundColorSpan(Color.rgb(32, 32, 32)), start, end, SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
+        SpannableStringBuilder marked = new SpannableStringBuilder(text);
+        marked.insert(start, "⚑ ");
+        marked.setSpan(new ForegroundColorSpan(Color.rgb(53, 208, 127)), start, start + 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE);
+        marked.setSpan(new BackgroundColorSpan(Color.argb(48, 53, 208, 127)), start, end + 2, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE);
         return marked;
+    }
+
+    private void addEditorWithMarker(LinearLayout paper, EditText editor, JSONObject note) {
+        boolean hasMarker = note.has("marker_line") && !note.isNull("marker_line");
+        editor.setPadding(hasMarker ? dp(34) : dp(12), dp(8), dp(8), dp(8));
+        FrameLayout host = new FrameLayout(this);
+        host.addView(editor, new FrameLayout.LayoutParams(-1, -2));
+        if (hasMarker) {
+            TextView flag = label("⚑", 18);
+            flag.setTextColor(Color.rgb(53, 208, 127));
+            flag.setGravity(Gravity.CENTER);
+            flag.setContentDescription("Marked line");
+            FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP | Gravity.LEFT);
+            fp.leftMargin = dp(2);
+            host.addView(flag, fp);
+            Runnable placeFlag = () -> {
+                android.text.Layout layout = editor.getLayout();
+                if (layout == null) return;
+                int target = Math.max(0, note.optInt("marker_line", 0));
+                int start = 0;
+                String text = editor.getText().toString();
+                for (int i = 0; i < target; i++) {
+                    int newline = text.indexOf('\n', start);
+                    if (newline < 0) { start = text.length(); break; }
+                    start = newline + 1;
+                }
+                int line = layout.getLineForOffset(Math.min(start, text.length()));
+                int y = editor.getTop() + editor.getPaddingTop() + layout.getLineTop(line) - editor.getScrollY();
+                fp.topMargin = Math.max(0, y + (layout.getLineBottom(line) - layout.getLineTop(line) - dp(26)) / 2);
+                flag.setLayoutParams(fp);
+            };
+            editor.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeFlag.run());
+            editor.setOnScrollChangeListener((v, sx, sy, osx, osy) -> placeFlag.run());
+            host.post(placeFlag);
+        }
+        paper.addView(host, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private int currentBodyLine() {
@@ -662,8 +707,8 @@ public class MainActivity extends Activity {
         button.setBackground(materialSurface(BUTTON_BG, 21, BUTTON_BORDER, 1));
         button.setElevation(dp(3));
         button.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        lp.setMargins(dp(3), 0, dp(3), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        lp.setMargins(dp(2), 0, dp(2), 0);
         button.setLayoutParams(lp);
         return button;
     }
@@ -678,8 +723,8 @@ public class MainActivity extends Activity {
         button.setBackground(materialSurface(BUTTON_BG, 21, BUTTON_BORDER, 1));
         button.setElevation(dp(3));
         button.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        lp.setMargins(dp(3), 0, dp(3), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        lp.setMargins(dp(2), 0, dp(2), 0);
         button.setLayoutParams(lp);
         return button;
     }

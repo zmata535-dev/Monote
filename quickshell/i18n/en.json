@@ -40,6 +40,8 @@
   "status.pinned": "Note pinned.",
   "status.unpinned": "Note unpinned.",
   "status.deleted_local": "Note removed from this device.",
+  "status.delete_request_ready": "Deletion request ready. Push this note for server approval.",
+  "status.delete_before_accept": "Unapproved note was discarded.",
   "status.copied": "Note copied to clipboard.",
   "status.marker_set": "Marker set at line %1.",
   "status.busy": "Sync is busy.",
