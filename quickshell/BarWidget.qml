@@ -99,8 +99,8 @@ BarWidget {
     function syncHostInput() {
         if (hostInput.text !== root.host) hostInput.text = root.host
     }
-    readonly property color currentNoteColor: currentNote() && currentNote().color ? currentNote().color : palette[1]
-    readonly property color currentNoteTextColor: Qt.rgba(1 - currentNoteColor.r, 1 - currentNoteColor.g, 1 - currentNoteColor.b, 1)
+    readonly property color currentNoteColor: noteColorFor(currentNote() ? currentNote().color : palette[1])
+    readonly property color currentNoteTextColor: contrastTextColor(currentNoteColor)
     readonly property bool currentNoteHasMarker: !!currentNote() && currentNote().marker_line !== undefined && currentNote().marker_line !== null
     function markerPosition() {
         if (!currentNoteHasMarker) return 0
@@ -114,8 +114,19 @@ BarWidget {
         return start
     }
     function invertedColor(value) {
+        return contrastTextColor(value)
+    }
+    function noteColorFor(value) {
         var color = Qt.color(value)
-        return Qt.rgba(1 - color.r, 1 - color.g, 1 - color.b, 1)
+        return color.valid ? color : Qt.color(palette[1])
+    }
+    function contrastTextColor(value) {
+        var color = noteColorFor(value)
+        function linear(channel) {
+            return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4)
+        }
+        var luminance = 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+        return luminance > 0.179 ? "#111318" : "#FFFFFF"
     }
     function visibleNotes() {
         return notes.filter(function(note) { return !note.deleted || note.delete_requested === true }).sort(function(a, b) {
@@ -674,7 +685,7 @@ BarWidget {
 
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "monote"
-        WlrLayershell.keyboardFocus: visible && ((root.noteOpen && root.editingNote && !root.inputYielded) || (!root.noteOpen && root.hostEditing))
+        WlrLayershell.keyboardFocus: visible && ((root.noteOpen && ((root.editingNote && !root.inputYielded) || editor.contextMenuOpen)) || (!root.noteOpen && root.hostEditing))
             ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region { Region { item: card } }
 
@@ -1241,6 +1252,7 @@ BarWidget {
                     }
                     TextArea.flickable: TextArea {
                         id: editor
+                        readonly property bool contextMenuOpen: editorContextMenu.visible
                         readOnly: !root.editingNote
                         wrapMode: TextEdit.Wrap
                         placeholderText: strings.t("editor.placeholder")
@@ -1257,6 +1269,29 @@ BarWidget {
                         background: null
                         onCursorRectangleChanged: editorFlickable.ensureVisible(cursorRectangle)
                         onTextChanged: if (root.editingNote) root.updateCurrentText(text)
+                        ContextMenu.menu: Menu {
+                            id: editorContextMenu
+                            MenuItem {
+                                text: "Cut"
+                                enabled: !editor.readOnly && editor.selectedText.length > 0
+                                onTriggered: { editor.forceActiveFocus(); editor.cut() }
+                            }
+                            MenuItem {
+                                text: "Copy"
+                                enabled: editor.selectedText.length > 0
+                                onTriggered: { editor.forceActiveFocus(); editor.copy() }
+                            }
+                            MenuItem {
+                                text: "Paste"
+                                enabled: !editor.readOnly
+                                onTriggered: { editor.forceActiveFocus(); editor.paste() }
+                            }
+                            MenuItem {
+                                text: "Select All"
+                                enabled: editor.length > 0
+                                onTriggered: { editor.forceActiveFocus(); editor.selectAll() }
+                            }
+                        }
                     }
                 }
                 Text {
