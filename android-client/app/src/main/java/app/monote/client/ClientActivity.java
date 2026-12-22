@@ -644,7 +644,9 @@ public class ClientActivity extends Activity {
             String syncState = note.optString("sync_status", "");
             if (!syncState.isEmpty()) {
                 TextView sync = label(syncState, 10);
-                sync.setTextColor(invertedColor(cardColor));
+                sync.setTextColor(Color.rgb(207, 210, 218));
+                sync.setPadding(dp(6), dp(2), dp(6), dp(2));
+                sync.setBackground(bordered(Color.rgb(21, 23, 30), 5, Color.rgb(43, 46, 55), 1));
                 copy.addView(sync);
             }
             card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));

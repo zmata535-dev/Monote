@@ -96,6 +96,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private string NotesPath => Path.Combine(_folder, "notes.json");
     private string SettingsPath => Path.Combine(_folder, "settings.json");
+    private string SyncStatusesPath => Path.Combine(_folder, "sync-statuses.json");
     private Note? SelectedNote => NotesList.SelectedItem as Note;
 
     private void LoadLocal()
@@ -107,6 +108,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             {
                 var saved = JsonSerializer.Deserialize<List<Note>>(File.ReadAllText(NotesPath)) ?? [];
                 foreach (var note in saved.Where(n => !n.Deleted || n.DeleteRequested).OrderByDescending(n => n.Pinned).ThenByDescending(n => n.UpdatedAt)) Notes.Add(note);
+            }
+            if (File.Exists(SyncStatusesPath))
+            {
+                var statuses = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(SyncStatusesPath)) ?? [];
+                foreach (var note in Notes)
+                    if (statuses.TryGetValue(note.Id, out var syncStatus)) note.SyncStatus = syncStatus;
             }
             if (File.Exists(SettingsPath))
             {
@@ -126,8 +133,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             Directory.CreateDirectory(_folder);
             File.WriteAllText(NotesPath, JsonSerializer.Serialize(Notes, JsonOptions), new UTF8Encoding(false));
             File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new { ip = _host, port = _port }, JsonOptions), new UTF8Encoding(false));
+            SaveSyncStatuses();
         }
         catch (Exception ex) { SetStatus($"Could not save local notes: {ex.Message}"); }
+    }
+
+    private void SaveSyncStatuses()
+    {
+        try
+        {
+            var statuses = Notes.Where(note => !string.IsNullOrEmpty(note.SyncStatus))
+                .ToDictionary(note => note.Id, note => note.SyncStatus);
+            File.WriteAllText(SyncStatusesPath, JsonSerializer.Serialize(statuses, JsonOptions), new UTF8Encoding(false));
+        }
+        catch { /* Local UI state must not affect note data. */ }
     }
 
     private void BuildPalette()
@@ -196,6 +215,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (_loadingEditor || !_editing || SelectedNote is not { } note) return;
         note.Text = Editor.Text;
+        note.SyncStatus = "";
         note.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         note.UpdatedBy = Environment.MachineName + ":windows";
         SaveLocal();
@@ -225,6 +245,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             note.SyncStatus = message;
             NoteStatus.Text = message;
+            SaveSyncStatuses();
         }
     }
 
@@ -794,6 +815,7 @@ public sealed class Note : INotifyPropertyChanged
     [JsonIgnore] public string SyncStatus { get => _syncStatus; set { _syncStatus = value ?? ""; Changed(); Changed(nameof(PreviewSyncStatus)); } }
     [JsonIgnore] public string PreviewSyncStatus => SyncStatus.Contains("waiting for server", StringComparison.OrdinalIgnoreCase)
         ? "Waiting for accept" : SyncStatus.StartsWith("Pulled", StringComparison.OrdinalIgnoreCase) ? "Pulled" : "";
+    [JsonIgnore] public Visibility PreviewSyncVisibility => string.IsNullOrEmpty(PreviewSyncStatus) ? Visibility.Collapsed : Visibility.Visible;
     [JsonIgnore] public string BodyPreview => string.Join("\n", Text.Split('\n').Skip(1).Where(line => !string.IsNullOrWhiteSpace(line)).Take(2));
     [JsonIgnore] public string PinGlyph => Pinned ? "\uE718" : "";
     [JsonIgnore] public string MarkerGlyph => Marked || MarkerLine is not null ? "⚑" : "";

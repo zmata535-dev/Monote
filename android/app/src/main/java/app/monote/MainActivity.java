@@ -334,7 +334,14 @@ public class MainActivity extends Activity {
                 LinearLayout info = new LinearLayout(this);
                 info.setOrientation(LinearLayout.VERTICAL);
                 boolean deleteRequest = pushed.optBoolean("deleted", false);
-                TextView pTitle = label((deleteRequest ? "❌ DELETE REQUEST · " : "⏳ WAITING ACCEPT · ") + (pushLines.length > 0 && !pushLines[0].isEmpty() ? pushLines[0] : "New note"), 15);
+                if (!deleteRequest) {
+                    TextView waiting = label("WAITING ACCEPT", 10);
+                    waiting.setTextColor(Color.rgb(207, 210, 218));
+                    waiting.setPadding(dp(6), dp(2), dp(6), dp(2));
+                    waiting.setBackground(bordered(Color.rgb(21, 23, 30), 5, Color.rgb(43, 46, 55), 1));
+                    info.addView(waiting);
+                }
+                TextView pTitle = label((deleteRequest ? "❌ DELETE REQUEST · " : "") + (pushLines.length > 0 && !pushLines[0].isEmpty() ? pushLines[0] : "New note"), 15);
                 pTitle.setTextColor(invertedColor(bgColor));
                 pTitle.setTypeface(null, Typeface.BOLD);
                 info.addView(pTitle);

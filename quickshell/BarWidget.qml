@@ -229,6 +229,8 @@ BarWidget {
         var note = currentNote()
         if (!note) return
         note.text = value
+        note.sync_status_key = "status.sync_hint"
+        note.sync_status_arg = ""
         note.updated_at = Date.now()
         note.updated_by = "quickshell"
         notes = notes.slice()
@@ -1024,12 +1026,20 @@ BarWidget {
                                 maximumLineCount: 2
                                 elide: Text.ElideRight
                             }
-                            Text {
+                            Rectangle {
                                 visible: modelData.sync_status_key === "status.pulled" || modelData.sync_status_key === "status.push_pending"
-                                text: modelData.sync_status_key === "status.pulled" ? strings.t("status.pulled_short") : strings.t("status.waiting_accept_short")
-                                color: Util.alpha(root.invertedColor(modelData.color || root.palette[1]), 0.65)
-                                font.family: Style.font.family
-                                font.pixelSize: Style.font.caption
+                                width: statusBadge.implicitWidth + Style.space(12)
+                                height: statusBadge.implicitHeight + Style.space(4)
+                                radius: Style.space(4)
+                                color: "#15171E"
+                                Text {
+                                    id: statusBadge
+                                    anchors.centerIn: parent
+                                    text: modelData.sync_status_key === "status.pulled" ? strings.t("status.pulled_short") : strings.t("status.waiting_accept_short")
+                                    color: "#CFD2DA"
+                                    font.family: Style.font.family
+                                    font.pixelSize: Style.font.caption
+                                }
                             }
                         }
                         MouseArea {
