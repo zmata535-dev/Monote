@@ -61,9 +61,19 @@
                 </Border>
                 <TextBlock Text="{Binding UpdatedLabel}" Foreground="{Binding Color, Converter={StaticResource NoteTextColorConverter}}" Opacity="0.65" FontSize="11" Margin="0,4,0,0"/></StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="10,0,0,0">
-                <TextBlock Text="{Binding MarkerGlyph}" Foreground="#35D07F" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0" AutomationProperties.Name="Marked line"/>
-                <TextBlock Text="{Binding PinGlyph}" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Accent}" FontSize="15" VerticalAlignment="Center" Margin="0,0,6,0" Effect="{StaticResource PinGlyphShadow}" AutomationProperties.Name="Pinned note"/>
-                <Button Content="&#xE8C8;" FontFamily="Segoe MDL2 Assets" ToolTip="Copy note" AutomationProperties.Name="Copy note" Padding="6,2" Margin="0" FontSize="14" Tag="{Binding}" Click="CopyNote_Click"/>
+                <TextBlock Text="{Binding MarkerGlyph}" Foreground="#35D07F" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,5,0" AutomationProperties.Name="Marked line"/>
+                <Path Data="{StaticResource DiagonalPinGeometry}" Width="14" Height="16" Stretch="Uniform" Fill="{StaticResource Accent}"
+                      Visibility="{Binding Pinned, Converter={StaticResource BooleanToVisibilityConverter}}" VerticalAlignment="Center" Margin="0,0,5,0"
+                      Effect="{StaticResource PinGlyphShadow}" AutomationProperties.Name="Pinned note"/>
+                <Button Content="&#xE8C8;" FontFamily="Segoe MDL2 Assets" ToolTip="Copy note text to clipboard" AutomationProperties.Name="Copy note text to clipboard" AutomationProperties.HelpText="Copies the full note text to the clipboard." Padding="0" Width="26" Height="26" Margin="0" FontSize="14" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" Tag="{Binding}" Click="CopyNote_Click">
+                  <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                      <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                    </ControlTemplate>
+                  </Button.Template>
+                </Button>
               </StackPanel>
             </Grid>
           </Border></DataTemplate></ListBox.ItemTemplate>
@@ -82,7 +92,11 @@
         <Button x:Name="SetMarkerButton" Content="⚑" ToolTip="Mark line" AutomationProperties.Name="Mark line" Padding="0,2,0,0" Click="SetMarker_Click"/>
         <Button x:Name="GotoMarkerButton" Content="↧" ToolTip="Go to mark" AutomationProperties.Name="Go to mark" Padding="0,2,0,0" Click="GotoMarker_Click"/>
         <Button x:Name="ColorButton" Content="🖌" ToolTip="Choose note color" AutomationProperties.Name="Choose note color" Padding="0,2,0,0" Click="ColorToggle_Click"/>
-        <Button x:Name="PinButton" Content="&#xE718;" FontFamily="Segoe MDL2 Assets" ToolTip="Pin note" AutomationProperties.Name="Pin note" Padding="0,2,0,0" Effect="{StaticResource PinGlyphShadow}" Click="Pin_Click"/>
+        <Button x:Name="PinButton" ToolTip="Pin note" AutomationProperties.Name="Pin note" Padding="0" Click="Pin_Click">
+          <Viewbox Width="18" Height="18" Stretch="Uniform">
+            <Path Data="{StaticResource DiagonalPinGeometry}" Fill="{StaticResource Foreground}" Effect="{StaticResource PinGlyphShadow}"/>
+          </Viewbox>
+        </Button>
         <Button x:Name="DeleteButton" Content="🗑" ToolTip="Delete note" AutomationProperties.Name="Delete note" Padding="0,2,0,0" Click="Delete_Click"/>
       </UniformGrid>
       <TextBlock x:Name="NoteStatus" Grid.Row="1" Text="Push or Pull this note from Monote Server." Foreground="{StaticResource Muted}" Margin="2,0,2,8" TextWrapping="Wrap" />
