@@ -805,7 +805,7 @@ public sealed class Note : INotifyPropertyChanged
     [JsonPropertyName("color")] public string Color { get => _color; set { _color = value ?? "#2A1A23"; Changed(); } }
     [JsonPropertyName("deleted")] public bool Deleted { get; set; }
     [JsonPropertyName("delete_requested")] public bool DeleteRequested { get => _deleteRequested; set { _deleteRequested = value; Changed(); Changed(nameof(Preview)); } }
-    [JsonPropertyName("pinned")] public bool Pinned { get => _pinned; set { _pinned = value; Changed(); } }
+    [JsonPropertyName("pinned")] public bool Pinned { get => _pinned; set { _pinned = value; Changed(); Changed(nameof(PinGlyph)); } }
     [JsonPropertyName("updated_at")] public long UpdatedAt { get => _updatedAt; set { _updatedAt = value; Changed(); Changed(nameof(UpdatedLabel)); } }
     [JsonPropertyName("updated_by")] public string UpdatedBy { get; set; } = "";
     [JsonPropertyName("marked")] public bool Marked { get; set; }
@@ -816,6 +816,7 @@ public sealed class Note : INotifyPropertyChanged
         ? "Waiting for accept" : SyncStatus.StartsWith("Pulled", StringComparison.OrdinalIgnoreCase) ? "Pulled" : "";
     [JsonIgnore] public Visibility PreviewSyncVisibility => string.IsNullOrEmpty(PreviewSyncStatus) ? Visibility.Collapsed : Visibility.Visible;
     [JsonIgnore] public string BodyPreview => string.Join("\n", Text.Split('\n').Skip(1).Where(line => !string.IsNullOrWhiteSpace(line)).Take(2));
+    [JsonIgnore] public string PinGlyph => Pinned ? "\uE840" : "";
     [JsonIgnore] public string MarkerGlyph => Marked || MarkerLine is not null ? "⚑" : "";
     [JsonIgnore] public string UpdatedLabel => DateTimeOffset.FromUnixTimeMilliseconds(Math.Max(0, UpdatedAt)).ToLocalTime().ToString("g");
     private void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

@@ -6,8 +6,6 @@
   <Application.Resources>
     <local:NoteColorConverter x:Key="NoteColorConverter" />
     <local:NoteTextColorConverter x:Key="NoteTextColorConverter" />
-    <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
-    <Geometry x:Key="DiagonalPinGeometry">M 6,0 L 14,8 L 11,11 L 3,3 Z M 6,9 L 8,11 L 2,16 L 1,15 Z</Geometry>
     <SolidColorBrush x:Key="AppBackground" Color="#191B22" />
     <SolidColorBrush x:Key="Surface" Color="#242731" />
     <SolidColorBrush x:Key="Foreground" Color="#F3F3F5" />
