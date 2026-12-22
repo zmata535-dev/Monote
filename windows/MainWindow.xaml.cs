@@ -194,7 +194,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ColorPickerCard.Visibility = Visibility.Collapsed;
         UpdatePaletteSelection(note.Color);
         ApplyDwmCaption(note.Color);
-        NoteStatus.Text = note.SyncStatus;
         ListPage.Visibility = Visibility.Collapsed;
         DetailPage.Visibility = Visibility.Visible;
         EditButton.Content = "✎";
@@ -244,7 +243,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (SelectedNote is { } note)
         {
             note.SyncStatus = message;
-            NoteStatus.Text = message;
             SaveSyncStatuses();
         }
     }

@@ -11,7 +11,7 @@ import qs.Ui
 BarWidget {
     id: root
 
-    moduleName: "monote"
+    moduleName: "io.github.zmata535-dev.monote"
     implicitWidth: button.implicitWidth
     implicitHeight: button.implicitHeight
     property bool popupOpen: false
@@ -519,7 +519,7 @@ BarWidget {
     }
 
     IpcHandler {
-        target: "monote"
+        target: "io.github.zmata535-dev.monote"
         function open(): void { root.popupOpen = true }
         function close(): void { root.close() }
         function openOtherSide(): void { root.openOtherSide() }
@@ -707,7 +707,7 @@ BarWidget {
 
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "monote"
-        WlrLayershell.keyboardFocus: visible && ((root.noteOpen && ((root.editingNote && !root.inputYielded) || editor.contextMenuOpen)) || (!root.noteOpen && root.hostEditing))
+        WlrLayershell.keyboardFocus: visible && ((root.noteOpen && ((root.editingNote && !root.inputYielded) || editor.contextMenuOpen)) || (!root.noteOpen && root.hostEditing) || root.pendingConflicts.length > 0)
             ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region { Region { item: card } }
 
@@ -909,55 +909,6 @@ BarWidget {
                             fontSize: Style.font.caption
                             text: strings.t("open_release")
                             onClicked: Quickshell.execDetached(["xdg-open", "https://github.com/zmata535-dev/Monote/releases/latest"])
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                width: parent.width
-                visible: !root.noteOpen && root.pendingConflicts.length > 0
-                radius: Style.spacing.labelGap
-                color: Commons.Color.menu.selectedBackground
-                border.width: 1
-                border.color: Commons.Color.accent
-                height: conflictCol.implicitHeight + Style.space(16)
-                Column {
-                    id: conflictCol
-                    anchors.fill: parent
-                    anchors.margins: Style.space(8)
-                    spacing: Style.space(6)
-                    Text {
-                        width: parent.width
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        color: Commons.Color.popups.text
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
-                        text: {
-                            if (!root.pendingConflicts.length) return ""
-                            var c = root.pendingConflicts[0]
-                            var title = String(c.local.text || "").split("\n")[0] || strings.t("new_note")
-                            var serverState = c.remote.deleted ? "Deleted on server" : root.formatTimestamp(c.remote.updated_at)
-                            return "Replace \"" + title + "\"? (" + root.pendingConflicts.length + " left)\nLocal: " + root.formatTimestamp(c.local.updated_at) + " | Server: " + serverState
-                        }
-                    }
-                    RowLayout {
-                        width: parent.width
-                        spacing: Style.space(6)
-                        NoteButton {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: Style.space(26)
-                            fontSize: Style.font.caption
-                            text: strings.t("replace")
-                            onClicked: root.resolveConflict(true)
-                        }
-                        NoteButton {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: Style.space(26)
-                            fontSize: Style.font.caption
-                            text: strings.t("keep_local")
-                            onClicked: root.resolveConflict(false)
                         }
                     }
                 }
@@ -1396,6 +1347,82 @@ BarWidget {
                 onHoveredChanged: {
                     if (root.editingNote) root.inputYielded = !hovered
                     if (!hovered) root.hostEditing = false
+                }
+            }
+        }
+
+        Item {
+            id: conflictOverlay
+            anchors.fill: card
+            visible: root.pendingConflicts.length > 0
+            z: 20
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 14
+                color: Qt.rgba(0, 0, 0, 0.62)
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.AllButtons
+                }
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.max(0, parent.width - Style.space(24))
+                height: conflictDialog.implicitHeight + Style.space(24)
+                radius: Style.spacing.labelGap
+                color: Commons.Color.menu.background
+                border.width: 1
+                border.color: Commons.Color.accent
+
+                Column {
+                    id: conflictDialog
+                    anchors.fill: parent
+                    anchors.margins: Style.space(12)
+                    spacing: Style.space(8)
+
+                    Text {
+                        width: parent.width
+                        text: strings.t("sync_conflict.title")
+                        color: Commons.Color.popups.text
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.subtitle
+                        font.bold: true
+                    }
+                    Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Commons.Color.popups.text
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
+                        text: {
+                            if (!root.pendingConflicts.length) return ""
+                            var c = root.pendingConflicts[0]
+                            var title = String(c.local.text || "").split("\n")[0] || strings.t("new_note")
+                            var serverState = c.remote.deleted ? "Deleted on server" : root.formatTimestamp(c.remote.updated_at)
+                            return "Replace \"" + title + "\"? (" + root.pendingConflicts.length + " left)\nLocal: " + root.formatTimestamp(c.local.updated_at) + " | Server: " + serverState
+                        }
+                    }
+                    RowLayout {
+                        width: parent.width
+                        spacing: Style.space(6)
+                        NoteButton {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Style.space(30)
+                            fontSize: Style.font.caption
+                            text: strings.t("replace")
+                            onClicked: root.resolveConflict(true)
+                        }
+                        NoteButton {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Style.space(30)
+                            fontSize: Style.font.caption
+                            text: strings.t("keep_local")
+                            onClicked: root.resolveConflict(false)
+                        }
+                    }
                 }
             }
         }

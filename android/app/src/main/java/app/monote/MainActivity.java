@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private TextView status, title, caption, detailBody;
     private EditText detailEditor;
     private View sharePanel;
-    private Button add;
+    private Button add, about;
     private SwipeRefreshLayout swipe;
     private ScrollView pageScroll;
     private JSONArray notes;
@@ -125,7 +125,7 @@ public class MainActivity extends Activity {
         title = label("Monote Server", 26);
         title.setTypeface(null, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        Button about = new Button(this);
+        about = new Button(this);
         about.setText("About");
         about.setAllCaps(false);
         styleHeaderButton(about);
@@ -166,8 +166,8 @@ public class MainActivity extends Activity {
         add.setText("+");
         add.setTextSize(20);
         add.setTextColor(TEXT_PRIMARY);
-        add.setBackground(materialSurface(BUTTON_BG, 12, BUTTON_BORDER, 1));
-        add.setElevation(dp(2));
+        add.setBackgroundColor(Color.TRANSPARENT);
+        add.setElevation(0);
         add.setContentDescription("Add note");
         add.setAllCaps(false);
         add.setOnClickListener(v -> addNewNote());
@@ -301,6 +301,7 @@ public class MainActivity extends Activity {
         caption.setVisibility(detail ? View.GONE : View.VISIBLE);
         sharePanel.setVisibility(detail ? View.GONE : View.VISIBLE);
         add.setVisibility(detail ? View.GONE : View.VISIBLE);
+        about.setVisibility(detail ? View.GONE : View.VISIBLE);
         actionDock.setVisibility(detail ? View.VISIBLE : View.GONE);
         if (detail) { renderDetail(opened); return; }
 
@@ -735,8 +736,8 @@ public class MainActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setPadding(0, 0, 0, 0);
         button.setContentDescription(description);
-        button.setBackground(materialSurface(BUTTON_BG, 21, BUTTON_BORDER, 1));
-        button.setElevation(dp(3));
+        button.setBackgroundColor(Color.TRANSPARENT);
+        button.setElevation(0);
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
         lp.setMargins(dp(2), 0, dp(2), 0);
@@ -751,8 +752,8 @@ public class MainActivity extends Activity {
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         button.setPadding(dp(10), dp(10), dp(10), dp(10));
         button.setContentDescription(description);
-        button.setBackground(materialSurface(BUTTON_BG, 21, BUTTON_BORDER, 1));
-        button.setElevation(dp(3));
+        button.setBackgroundColor(Color.TRANSPARENT);
+        button.setElevation(0);
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
         lp.setMargins(dp(2), 0, dp(2), 0);

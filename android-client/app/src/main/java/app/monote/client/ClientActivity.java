@@ -31,9 +31,7 @@ public class ClientActivity extends Activity {
     private static final int BG_COLOR = Color.rgb(25, 27, 34);
     private static final int SURFACE_COLOR = Color.rgb(36, 39, 49);
     private static final int BUTTON_BG = Color.rgb(22, 29, 42);
-    private static final int BUTTON_BG_DISABLED = Color.rgb(17, 22, 32);
     private static final int BUTTON_BORDER = Color.rgb(86, 104, 138);
-    private static final int BUTTON_BORDER_DISABLED = Color.rgb(43, 53, 71);
     private static final int BORDER_COLOR = Color.rgb(72, 75, 87);
     private static final int TEXT_PRIMARY = Color.rgb(241, 243, 247);
     private static final int TEXT_MUTED = Color.rgb(165, 168, 178);
@@ -43,13 +41,11 @@ public class ClientActivity extends Activity {
     private EditText host, detailEditor;
     private TextView status, title, caption, detailBody, detailSyncStatus;
     private View linkPanel;
-    private Button add, connectBtn;
+    private Button add, about;
     private SwipeRefreshLayout swipe;
     private ScrollView pageScroll;
     private JSONArray notes;
     private String openNoteId;
-    private String connectedHost = "";
-    private boolean connecting;
     private boolean editingNote;
     private boolean colorPickerOpen;
 
@@ -117,7 +113,7 @@ public class ClientActivity extends Activity {
         title = label("Monote", 26);
         title.setTypeface(null, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        Button about = new Button(this);
+        about = new Button(this);
         about.setText("About"); about.setAllCaps(false); styleHeaderButton(about); about.setOnClickListener(v -> showAbout());
         header.addView(about);
         root.addView(header);
@@ -144,37 +140,25 @@ public class ClientActivity extends Activity {
         host.setHintTextColor(TEXT_MUTED);
         host.setTextColor(TEXT_PRIMARY);
         String savedIp = getPreferences(0).getString("host_ip", "");
-        connectedHost = savedIp.trim();
         host.setText(savedIp);
         host.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            public void afterTextChanged(Editable s) { updateConnectButton(); }
+            public void afterTextChanged(Editable s) {
+                getPreferences(0).edit().putString("host_ip", s.toString()).apply();
+            }
         });
         LinearLayout.LayoutParams hostParams = new LinearLayout.LayoutParams(0, -2, 1);
         hostParams.setMargins(dp(8), 0, dp(6), 0);
         serverRow.addView(host, hostParams);
-
-        connectBtn = new Button(this);
-        connectBtn.setText("⇌");
-        connectBtn.setTextSize(17);
-        connectBtn.setContentDescription("Connect");
-        connectBtn.setAllCaps(false);
-        connectBtn.setPadding(0, 0, 0, 0);
-        connectBtn.setElevation(dp(2));
-        connectBtn.setOnClickListener(v -> connectServer());
-        LinearLayout.LayoutParams connParams = new LinearLayout.LayoutParams(dp(42), dp(40));
-        connParams.setMargins(0, 0, dp(4), 0);
-        serverRow.addView(connectBtn, connParams);
-        updateConnectButton();
 
         Button discover = new Button(this);
         discover.setText("⌕");
         discover.setTextSize(20);
         discover.setContentDescription("Discover");
         discover.setTextColor(TEXT_PRIMARY);
-        discover.setBackground(materialSurface(BUTTON_BG, 10, BUTTON_BORDER, 1));
-        discover.setElevation(dp(2));
+        discover.setBackgroundColor(Color.TRANSPARENT);
+        discover.setElevation(0);
         discover.setAllCaps(false);
         discover.setPadding(0, 0, 0, 0);
         discover.setOnClickListener(v -> discover());
@@ -190,8 +174,8 @@ public class ClientActivity extends Activity {
         add.setText("+");
         add.setTextSize(20);
         add.setTextColor(TEXT_PRIMARY);
-        add.setBackground(materialSurface(BUTTON_BG, 12, BUTTON_BORDER, 1));
-        add.setElevation(dp(2));
+        add.setBackgroundColor(Color.TRANSPARENT);
+        add.setElevation(0);
         add.setContentDescription("Add note");
         add.setAllCaps(false);
         add.setOnClickListener(v -> addNewNote());
@@ -266,43 +250,6 @@ public class ClientActivity extends Activity {
     }
     private int parseVersionPart(String part) { try { return Integer.parseInt(part.replaceAll("[^0-9].*$", "")); } catch (Exception ignored) { return 0; } }
 
-    private void updateConnectButton() {
-        if (connectBtn == null || host == null) return;
-        String current = host.getText().toString().trim();
-        boolean canConnect = !connecting && !current.isEmpty() && !current.equalsIgnoreCase(connectedHost);
-        connectBtn.setEnabled(canConnect);
-        connectBtn.setTextColor(canConnect ? TEXT_PRIMARY : TEXT_MUTED);
-        connectBtn.setBackground(materialSurface(canConnect ? BUTTON_BG : BUTTON_BG_DISABLED, 10,
-                canConnect ? BUTTON_BORDER : BUTTON_BORDER_DISABLED, 1));
-    }
-
-    private void connectServer() {
-        String ip = host.getText().toString().trim();
-        if (connecting || ip.isEmpty()) return;
-        connecting = true;
-        updateConnectButton();
-        status.setText("Connecting to Monote Server…");
-        int port = getPreferences(0).getInt("host_port", 45455);
-        new Thread(() -> {
-            try {
-                LanSync.request(ip, port, false, new JSONArray());
-                runOnUiThread(() -> {
-                    connecting = false;
-                    connectedHost = ip;
-                    getPreferences(0).edit().putString("host_ip", ip).apply();
-                    updateConnectButton();
-                    status.setText("Connected to " + ip + ":" + port + ".");
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    connecting = false;
-                    updateConnectButton();
-                    status.setText("Connect failed: " + e.getMessage());
-                });
-            }
-        }, "monote-connect").start();
-    }
-
     private void discover() {
         status.setText("Searching for Monote Server…");
         LanSync.discover(this, (ip, port) -> runOnUiThread(() -> {
@@ -310,10 +257,8 @@ public class ClientActivity extends Activity {
                 status.setText("No server found. Enter its IP address and try again.");
                 return;
             }
-            connectedHost = ip.trim();
             host.setText(ip);
             getPreferences(0).edit().putString("host_ip", ip).putInt("host_port", port).apply();
-            updateConnectButton();
             status.setText("Found Monote Server at " + ip + ":" + port);
         }));
     }
@@ -593,6 +538,7 @@ public class ClientActivity extends Activity {
         caption.setVisibility(detail ? View.GONE : View.VISIBLE);
         linkPanel.setVisibility(detail ? View.GONE : View.VISIBLE);
         add.setVisibility(detail ? View.GONE : View.VISIBLE);
+        about.setVisibility(detail ? View.GONE : View.VISIBLE);
         actionDock.setVisibility(detail ? View.VISIBLE : View.GONE);
         if (detail) { renderDetail(opened); return; }
 
@@ -954,8 +900,8 @@ public class ClientActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setPadding(0, 0, 0, 0);
         button.setContentDescription(description);
-        button.setBackground(materialSurface(BUTTON_BG, 21, BUTTON_BORDER, 1));
-        button.setElevation(dp(3));
+        button.setBackgroundColor(Color.TRANSPARENT);
+        button.setElevation(0);
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
         lp.setMargins(dp(2), 0, dp(2), 0);
@@ -970,8 +916,8 @@ public class ClientActivity extends Activity {
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         button.setPadding(dp(10), dp(10), dp(10), dp(10));
         button.setContentDescription(description);
-        button.setBackground(materialSurface(BUTTON_BG, 21, BUTTON_BORDER, 1));
-        button.setElevation(dp(3));
+        button.setBackgroundColor(Color.TRANSPARENT);
+        button.setElevation(0);
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
         lp.setMargins(dp(2), 0, dp(2), 0);

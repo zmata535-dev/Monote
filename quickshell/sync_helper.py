@@ -207,15 +207,35 @@ def request(host, port, push=False, notes=None):
         method="POST" if push else "GET")
     try:
         with urllib.request.urlopen(req, timeout=7) as response:
+            status = response.status
+            content_type = response.headers.get("Content-Type", "unknown")
             raw = response.read(MAX_RESPONSE + 1)
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         raise RuntimeError(f"Could not reach {host}:{port}: {error}") from error
     if len(raw) > MAX_RESPONSE:
         raise RuntimeError("Server response is too large.")
-    result = json.loads(raw.decode("utf-8"))
-    if result.get("app") != "monote" or not isinstance(result.get("notes"), list):
-        raise RuntimeError("Server returned an invalid Monote response.")
-    return result["notes"]
+    try:
+        result = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        preview = raw[:160].decode("utf-8", errors="replace").replace("\n", " ").replace("\r", " ")
+        raise RuntimeError(
+            f"{host}:{port} returned non-JSON data (HTTP {status}, {content_type}): {preview}"
+        ) from error
+    if not isinstance(result, dict):
+        raise RuntimeError(f"{host}:{port} returned JSON {type(result).__name__}, expected a Monote object.")
+    app = result.get("app")
+    response_notes = result.get("notes")
+    if app != "monote" or not isinstance(response_notes, list):
+        parts = []
+        if app != "monote":
+            parts.append(f"app={app!r}")
+        if not isinstance(response_notes, list):
+            parts.append(f"notes field is {type(response_notes).__name__}")
+        server_error = result.get("error")
+        if server_error:
+            parts.append(f"server says {str(server_error)[:120]}")
+        raise RuntimeError(f"{host}:{port} did not return a Monote notes response ({', '.join(parts)}).")
+    return response_notes
 
 
 def run(args):
