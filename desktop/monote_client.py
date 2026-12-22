@@ -659,6 +659,11 @@ def draw(notes, settings, message="", selected=0):
         if "\n" in body:
             preview += " …"
         marker = "❌ DELETE · " if note.get("delete_requested", False) else ("⚑ " if note.get("marked", False) or note.get("marker_line") is not None else "")
+        sync_status = str(note.get("sync_status", ""))
+        if "waiting for server" in sync_status.lower() or "waiting for server approval" in sync_status.lower():
+            marker = "⏳ WAITING ACCEPT · " + marker
+        elif sync_status.lower().startswith("pulled"):
+            marker = "↓ PULLED · " + marker
         print(f"{index:>2}. {marker}" + note_color(preview, note.get("color", COLORS[0])))
     print("=" * 62)
     for index, (key, label) in enumerate(MAIN_MENU):

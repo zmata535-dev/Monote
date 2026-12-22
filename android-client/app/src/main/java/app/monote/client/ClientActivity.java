@@ -484,7 +484,7 @@ public class ClientActivity extends Activity {
         getPreferences(0).edit().putString("host_ip", ip).apply();
         detailSyncStatus.setText(push ? "Pushing this note…" : "Pulling this note…");
         JSONObject snapshot;
-        try { snapshot = new JSONObject(selected.toString()); }
+        try { snapshot = new JSONObject(selected.toString()); snapshot.remove("sync_status"); }
         catch (JSONException e) { detailSyncStatus.setText("This note could not be read."); return; }
         new Thread(() -> {
             try {
@@ -519,6 +519,9 @@ public class ClientActivity extends Activity {
                         });
                     } else {
                         runOnUiThread(() -> {
+                            try { selected.put("sync_status", "Waiting for accept"); ClientData.save(this, notes); }
+                            catch (JSONException ignored) {}
+                            render();
                             if (detailSyncStatus != null)
                                 detailSyncStatus.setText("Pushed; waiting for server confirmation.");
                         });
@@ -544,6 +547,7 @@ public class ClientActivity extends Activity {
                     } else runOnUiThread(() -> detailSyncStatus.setText("No server copy of this note was found."));
                     return;
                 }
+                if (!canonical.optBoolean("deleted", false)) canonical.put("sync_status", "Pulled");
                 JSONArray updated = replaceLocalNote(id, canonical);
                 boolean deleted = canonical.optBoolean("deleted", false);
                 runOnUiThread(() -> {
@@ -637,6 +641,12 @@ public class ClientActivity extends Activity {
             excerpt.setTextColor(invertedColor(cardColor));
             excerpt.setMaxLines(2);
             copy.addView(excerpt);
+            String syncState = note.optString("sync_status", "");
+            if (!syncState.isEmpty()) {
+                TextView sync = label(syncState, 10);
+                sync.setTextColor(invertedColor(cardColor));
+                copy.addView(sync);
+            }
             card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
 
             if (note.optBoolean("pinned", false)) {
@@ -743,7 +753,7 @@ public class ClientActivity extends Activity {
         boolean deleteRequested = note.optBoolean("delete_requested", false);
         if (editingNote && !deleteRequested) {
             actionDock.addView(floatingButton("✓", "Save", () -> { saveCurrentEdit(id); editingNote = false; render(); }));
-            actionDock.addView(floatingButton("✕", "Cancel", () -> { editingNote = false; render(); }));
+            actionDock.addView(floatingButton("✕", "Cancel", () -> cancelEdit(id)));
         } else if (!deleteRequested) {
             actionDock.addView(floatingButton("✎", "Edit", () -> { editingNote = true; render(); }));
             actionDock.addView(floatingButton("❐", "Copy note", () -> copyNote(note.optString("text"))));
@@ -788,6 +798,23 @@ public class ClientActivity extends Activity {
         JSONObject changed = ClientData.changed(this, id, value, n.optString("color", ClientData.COLORS[1]), false);
         notes = ClientData.merge(notes, new JSONArray().put(changed));
         persist();
+    }
+
+    private void cancelEdit(String id) {
+        JSONObject note = find(id);
+        if (note != null && detailEditor != null && detailEditor.getText().toString().trim().isEmpty()) {
+            JSONArray current = ClientData.load(this), kept = new JSONArray();
+            for (int i = 0; i < current.length(); i++) {
+                JSONObject item = current.optJSONObject(i);
+                if (item != null && !id.equals(item.optString("id"))) kept.put(item);
+            }
+            ClientData.save(this, kept);
+            notes = kept;
+            openNoteId = null;
+        }
+        editingNote = false;
+        colorPickerOpen = false;
+        render();
     }
 
     private void togglePin(String id) {

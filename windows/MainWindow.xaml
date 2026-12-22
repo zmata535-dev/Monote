@@ -13,17 +13,17 @@
     <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <Border x:Name="TitleBar" Grid.Row="0" Background="#343743" Padding="16,2,8,0">
       <DockPanel LastChildFill="True">
-        <Button x:Name="TitleCloseButton" DockPanel.Dock="Right" Content="×" Width="40" Height="32" Margin="8,2,0,0" Padding="0,2,0,0"
-                FontSize="20" Background="Transparent" BorderThickness="0" Foreground="White"
-                shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="Close_Click" ToolTip="Close Monote" />
-        <Button x:Name="StatusBarToggleButton" DockPanel.Dock="Right" Content="⌄" Width="36" Height="32" Margin="8,2,0,0" Padding="0,2,0,0"
-                FontSize="16" Background="Transparent" BorderThickness="0" Foreground="White"
+        <Button x:Name="TitleCloseButton" DockPanel.Dock="Right" Content="&#xE8BB;" Width="34" Height="30" Margin="6,2,0,0" Padding="0"
+                FontFamily="Segoe MDL2 Assets" FontSize="11" Background="Transparent" BorderThickness="0" Foreground="White"
+                shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="Close_Click" ToolTip="Close Monote" AutomationProperties.Name="Close Monote" />
+        <Button x:Name="StatusBarToggleButton" DockPanel.Dock="Right" Content="&#xE70D;" Width="34" Height="30" Margin="6,2,0,0" Padding="0"
+                FontFamily="Segoe MDL2 Assets" FontSize="12" Background="Transparent" BorderThickness="0" Foreground="White"
                 shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="ToggleStatusBar_Click"
                 ToolTip="Hide floating status bar" AutomationProperties.Name="Hide floating status bar" />
-        <Button DockPanel.Dock="Right" Content="About" Height="30" Margin="8,2,0,0" Padding="10,2"
+        <Button DockPanel.Dock="Right" Content="About" Height="28" Margin="6,2,0,0" Padding="10,2"
                 shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="About_Click" ToolTip="About Monote and check for updates" />
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,0">
-          <TextBox x:Name="HostBox" Width="145" Height="28" VerticalAlignment="Center" Padding="8,2" ToolTip="Monote Server IP address"
+          <TextBox x:Name="HostBox" MinWidth="145" Height="28" VerticalAlignment="Center" Padding="8,2" ToolTip="Monote Server IP address"
                    shell:WindowChrome.IsHitTestVisibleInChrome="True" TextChanged="HostBox_TextChanged" />
           <Button Content="Discover" Height="28" Margin="4,0,0,0" Padding="8,1" ToolTip="Discover Monote Server"
                   shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="Discover_Click" />
@@ -32,7 +32,10 @@
           <Button Content="＋" Height="28" Width="32" Margin="4,0,0,0" Padding="0" ToolTip="Add note"
                   shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Add note" Click="Add_Click" />
         </StackPanel>
-        <TextBlock x:Name="WindowTitle" Text="Monote" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Foreground="White" />
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Image Source="pack://application:,,,/Monote;component/monote.ico" Width="18" Height="18" Margin="0,0,8,0" />
+          <TextBlock x:Name="WindowTitle" Text="Monote" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Foreground="White" />
+        </StackPanel>
       </DockPanel>
     </Border>
     <Grid x:Name="ListPage" Grid.Row="1" Margin="18,0,18,18">
@@ -53,11 +56,12 @@
             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <StackPanel><TextBlock Text="{Binding Preview}" Foreground="{Binding Color, Converter={StaticResource NoteTextColorConverter}}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 <TextBlock Text="{Binding BodyPreview}" Foreground="{Binding Color, Converter={StaticResource NoteTextColorConverter}}" Opacity="0.8" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="34" Margin="0,3,0,0"/>
+                <TextBlock Text="{Binding PreviewSyncStatus}" Foreground="{Binding Color, Converter={StaticResource NoteTextColorConverter}}" Opacity="0.68" FontSize="10" Margin="0,3,0,0"/>
                 <TextBlock Text="{Binding UpdatedLabel}" Foreground="{Binding Color, Converter={StaticResource NoteTextColorConverter}}" Opacity="0.65" FontSize="11" Margin="0,4,0,0"/></StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="10,0,0,0">
                 <TextBlock Text="{Binding MarkerGlyph}" Foreground="#35D07F" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0" AutomationProperties.Name="Marked line"/>
-                <TextBlock Text="{Binding PinGlyph}" Foreground="{StaticResource Accent}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0" Effect="{StaticResource PinGlyphShadow}" AutomationProperties.Name="Pinned note"/>
-                <Button Content="📋" ToolTip="Copy note" AutomationProperties.Name="Copy note" Padding="6,2" Margin="0" FontSize="13" Tag="{Binding}" Click="CopyNote_Click"/>
+                <TextBlock Text="{Binding PinGlyph}" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Accent}" FontSize="15" VerticalAlignment="Center" Margin="0,0,6,0" Effect="{StaticResource PinGlyphShadow}" AutomationProperties.Name="Pinned note"/>
+                <Button Content="&#xE8C8;" FontFamily="Segoe MDL2 Assets" ToolTip="Copy note" AutomationProperties.Name="Copy note" Padding="6,2" Margin="0" FontSize="14" Tag="{Binding}" Click="CopyNote_Click"/>
               </StackPanel>
             </Grid>
           </Border></DataTemplate></ListBox.ItemTemplate>
@@ -70,13 +74,13 @@
         <Button Content="‹" ToolTip="Back to notes" AutomationProperties.Name="Back to notes" Padding="0,2,0,0" Click="Back_Click"/>
         <Button x:Name="EditButton" Content="✎" ToolTip="Edit note" AutomationProperties.Name="Edit note" Padding="0,2,0,0" Click="Edit_Click"/>
         <Button x:Name="CancelButton" Content="✕" ToolTip="Cancel" AutomationProperties.Name="Cancel" Padding="0,2,0,0" Visibility="Collapsed" Click="Cancel_Click"/>
-        <Button x:Name="CopyButton" Content="📋" ToolTip="Copy note" AutomationProperties.Name="Copy note" Padding="0,2,0,0" Click="CopyOpenNote_Click"/>
+        <Button x:Name="CopyButton" Content="&#xE8C8;" FontFamily="Segoe MDL2 Assets" ToolTip="Copy note" AutomationProperties.Name="Copy note" Padding="0,2,0,0" Click="CopyOpenNote_Click"/>
         <Button Content="⬆" ToolTip="Push note" AutomationProperties.Name="Push note" Padding="0,2,0,0" Click="Push_Click"/>
         <Button Content="⬇" ToolTip="Pull note" AutomationProperties.Name="Pull note" Padding="0,2,0,0" Click="Pull_Click"/>
         <Button x:Name="SetMarkerButton" Content="⚑" ToolTip="Mark line" AutomationProperties.Name="Mark line" Padding="0,2,0,0" Click="SetMarker_Click"/>
         <Button x:Name="GotoMarkerButton" Content="↧" ToolTip="Go to mark" AutomationProperties.Name="Go to mark" Padding="0,2,0,0" Click="GotoMarker_Click"/>
         <Button x:Name="ColorButton" Content="🖌" ToolTip="Choose note color" AutomationProperties.Name="Choose note color" Padding="0,2,0,0" Click="ColorToggle_Click"/>
-        <Button x:Name="PinButton" Content="📌" ToolTip="Pin note" AutomationProperties.Name="Pin note" Padding="0,2,0,0" Effect="{StaticResource PinGlyphShadow}" Click="Pin_Click"/>
+        <Button x:Name="PinButton" Content="&#xE718;" FontFamily="Segoe MDL2 Assets" ToolTip="Pin note" AutomationProperties.Name="Pin note" Padding="0,2,0,0" Effect="{StaticResource PinGlyphShadow}" Click="Pin_Click"/>
         <Button x:Name="DeleteButton" Content="🗑" ToolTip="Delete note" AutomationProperties.Name="Delete note" Padding="0,2,0,0" Click="Delete_Click"/>
       </UniformGrid>
       <TextBlock x:Name="NoteStatus" Grid.Row="1" Text="Push or Pull this note from Monote Server." Foreground="{StaticResource Muted}" Margin="2,0,2,8" TextWrapping="Wrap" />

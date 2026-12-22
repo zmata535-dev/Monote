@@ -10,4 +10,7 @@
     <RootNamespace>Monote</RootNamespace>
     <ApplicationIcon>../desktop/monote.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="../desktop/monote.ico" Link="monote.ico" />
+  </ItemGroup>
 </Project>

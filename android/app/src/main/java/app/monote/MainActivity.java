@@ -334,7 +334,7 @@ public class MainActivity extends Activity {
                 LinearLayout info = new LinearLayout(this);
                 info.setOrientation(LinearLayout.VERTICAL);
                 boolean deleteRequest = pushed.optBoolean("deleted", false);
-                TextView pTitle = label((deleteRequest ? "❌ DELETE REQUEST · " : "") + (pushLines.length > 0 && !pushLines[0].isEmpty() ? pushLines[0] : "New note"), 15);
+                TextView pTitle = label((deleteRequest ? "❌ DELETE REQUEST · " : "⏳ WAITING ACCEPT · ") + (pushLines.length > 0 && !pushLines[0].isEmpty() ? pushLines[0] : "New note"), 15);
                 pTitle.setTextColor(invertedColor(bgColor));
                 pTitle.setTypeface(null, Typeface.BOLD);
                 info.addView(pTitle);
@@ -530,7 +530,7 @@ public class MainActivity extends Activity {
         }));
         if (editingNote) {
             actionDock.addView(floatingButton("✓", "Save", () -> { saveCurrentEdit(id); editingNote = false; render(); }));
-            actionDock.addView(floatingButton("✕", "Cancel", () -> { editingNote = false; render(); }));
+            actionDock.addView(floatingButton("✕", "Cancel", () -> cancelEdit(id)));
         } else {
             actionDock.addView(floatingButton("✎", "Edit", () -> {
                 editOriginalText = note.optString("text");
@@ -574,6 +574,23 @@ public class MainActivity extends Activity {
         JSONObject changed = NoteData.changed(this, id, value, n.optString("color", NoteData.COLORS[1]), false);
         notes = NoteData.merge(notes, new JSONArray().put(changed));
         persist();
+    }
+
+    private void cancelEdit(String id) {
+        JSONObject note = find(id);
+        if (note != null && detailEditor != null && detailEditor.getText().toString().trim().isEmpty()) {
+            JSONArray kept = new JSONArray();
+            for (int i = 0; i < notes.length(); i++) {
+                JSONObject item = notes.optJSONObject(i);
+                if (item != null && !id.equals(item.optString("id"))) kept.put(item);
+            }
+            notes = kept;
+            persist();
+            openNoteId = null;
+        }
+        editingNote = false;
+        colorPickerOpen = false;
+        render();
     }
 
     private void togglePin(String id) {

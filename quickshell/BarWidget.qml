@@ -199,6 +199,26 @@ BarWidget {
         setEditMode(false)
         saveNotes()
     }
+    function cancelEdit() {
+        var note = currentNote()
+        if (note && String(editor.text || "").trim().length === 0) {
+            notes = notes.filter(function(item) { return item.id !== note.id })
+            selectedIndex = -1
+            noteOpen = false
+            saveNotes()
+            setEditMode(false)
+            return
+        }
+        if (note) {
+            note.text = editOriginal
+            if (editOriginalUpdatedAt > 0) note.updated_at = editOriginalUpdatedAt
+            if (editOriginalUpdatedBy.length) note.updated_by = editOriginalUpdatedBy
+            notes = notes.slice()
+        }
+        setEditMode(false)
+        syncEditorText()
+        saveNotes()
+    }
     function makeId() {
         return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
             var r = Math.random() * 16 | 0
@@ -1004,6 +1024,13 @@ BarWidget {
                                 maximumLineCount: 2
                                 elide: Text.ElideRight
                             }
+                            Text {
+                                visible: modelData.sync_status_key === "status.pulled" || modelData.sync_status_key === "status.push_pending"
+                                text: modelData.sync_status_key === "status.pulled" ? strings.t("status.pulled_short") : strings.t("status.waiting_accept_short")
+                                color: Util.alpha(root.invertedColor(modelData.color || root.palette[1]), 0.65)
+                                font.family: Style.font.family
+                                font.pixelSize: Style.font.caption
+                            }
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -1091,16 +1118,7 @@ BarWidget {
                     ToolTip.text: strings.t("cancel")
                     visible: root.editingNote
                     onClicked: {
-                        var note = root.currentNote()
-                        if (note) {
-                            note.text = root.editOriginal
-                            if (root.editOriginalUpdatedAt > 0) note.updated_at = root.editOriginalUpdatedAt
-                            if (root.editOriginalUpdatedBy.length) note.updated_by = root.editOriginalUpdatedBy
-                            root.notes = root.notes.slice()
-                        }
-                        root.setEditMode(false)
-                        root.syncEditorText()
-                        root.saveNotes()
+                        root.cancelEdit()
                     }
                 }
                 NoteButton {

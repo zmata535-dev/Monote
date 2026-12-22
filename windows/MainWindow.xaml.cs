@@ -205,12 +205,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void HostBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         _host = HostBox.Text.Trim();
+        var dpi = VisualTreeHelper.GetDpi(HostBox).PixelsPerDip;
+        var text = new FormattedText(string.IsNullOrEmpty(HostBox.Text) ? "Monote Server IP" : HostBox.Text,
+            System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface(HostBox.FontFamily, HostBox.FontStyle, HostBox.FontWeight, HostBox.FontStretch),
+            HostBox.FontSize, HostBox.Foreground, dpi);
+        HostBox.Width = Math.Max(145, text.Width + HostBox.Padding.Left + HostBox.Padding.Right + 4);
         SaveLocal();
         UpdateConnectionLabel();
     }
 
     private void UpdateConnectionLabel() => ConnectionLabel.Text = string.IsNullOrWhiteSpace(_host)
-        ? "Not connected" : $"{_host}:{_port}";
+        ? "Server: Not connected" : $"Server: {_host}:{_port}";
 
     private void SetStatus(string message)
     {
@@ -568,6 +574,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 }
                 else
                 {
+                    selected.SyncStatus = "Waiting for server acceptance.";
                     SetStatus("Pushed; waiting for server confirmation.");
                 }
             }
@@ -600,7 +607,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 {
                     var index = Notes.IndexOf(selected);
                     Notes[index] = remote;
-                    remote.SyncStatus = "Pulled this note from Monote Server.";
+                    remote.SyncStatus = "Pulled from server.";
                     NotesList.SelectedItem = remote;
                     EditButton.IsEnabled = !remote.DeleteRequested;
                     UpdateMarkerActionVisibility();
@@ -670,6 +677,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedNote is not { } note) return;
+        if (string.IsNullOrWhiteSpace(Editor.Text))
+        {
+            Notes.Remove(note);
+            SaveLocal();
+            NotesList.SelectedIndex = -1;
+            DetailPage.Visibility = Visibility.Collapsed;
+            ListPage.Visibility = Visibility.Visible;
+            WindowTitle.Text = "Monote";
+            return;
+        }
         _editing = false;
         _loadingEditor = true;
         note.Text = _editOriginal;
@@ -717,7 +734,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var show = StatusBar.Visibility != Visibility.Visible;
         StatusBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         var action = show ? "Hide" : "Show";
-        StatusBarToggleButton.Content = show ? "⌄" : "⌃";
+        StatusBarToggleButton.Content = show ? "\uE70D" : "\uE70E";
         StatusBarToggleButton.ToolTip = $"{action} floating status bar";
         AutomationProperties.SetName(StatusBarToggleButton, $"{action} floating status bar");
     }
@@ -761,6 +778,7 @@ public sealed class Note : INotifyPropertyChanged
     private long _updatedAt;
     private bool _pinned;
     private bool _deleteRequested;
+    private string _syncStatus = "";
     public event PropertyChangedEventHandler? PropertyChanged;
     [JsonPropertyName("id")] public string Id { get; set; } = Guid.NewGuid().ToString();
     [JsonPropertyName("text")] public string Text { get => _text; set { _text = value ?? ""; Changed(); Changed(nameof(Preview)); } }
@@ -773,9 +791,11 @@ public sealed class Note : INotifyPropertyChanged
     [JsonPropertyName("marked")] public bool Marked { get; set; }
     [JsonPropertyName("marker_line")] public int? MarkerLine { get; set; }
     [JsonIgnore] public string Preview => (DeleteRequested ? "❌ Delete request · " : "") + (Text.Split('\n', 2)[0] is { Length: > 0 } first ? first : "New note");
-    [JsonIgnore] public string SyncStatus { get; set; } = "Push or Pull this note from Monote Server.";
+    [JsonIgnore] public string SyncStatus { get => _syncStatus; set { _syncStatus = value ?? ""; Changed(); Changed(nameof(PreviewSyncStatus)); } }
+    [JsonIgnore] public string PreviewSyncStatus => SyncStatus.Contains("waiting for server", StringComparison.OrdinalIgnoreCase)
+        ? "Waiting for accept" : SyncStatus.StartsWith("Pulled", StringComparison.OrdinalIgnoreCase) ? "Pulled" : "";
     [JsonIgnore] public string BodyPreview => string.Join("\n", Text.Split('\n').Skip(1).Where(line => !string.IsNullOrWhiteSpace(line)).Take(2));
-    [JsonIgnore] public string PinGlyph => Pinned ? "📌" : "";
+    [JsonIgnore] public string PinGlyph => Pinned ? "\uE718" : "";
     [JsonIgnore] public string MarkerGlyph => Marked || MarkerLine is not null ? "⚑" : "";
     [JsonIgnore] public string UpdatedLabel => DateTimeOffset.FromUnixTimeMilliseconds(Math.Max(0, UpdatedAt)).ToLocalTime().ToString("g");
     private void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

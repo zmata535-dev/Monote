@@ -63,5 +63,7 @@
   "status.no_server_copy": "No server copy of this note was found.",
   "status.deleted_server": "This note was deleted on Monote Server.",
   "status.pulled": "Pulled this note from Monote Server.",
+  "status.pulled_short": "Pulled",
+  "status.waiting_accept_short": "Waiting for accept",
   "status.data_failed": "Could not load Monote data."
 }
