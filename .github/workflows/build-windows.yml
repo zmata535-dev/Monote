@@ -21,8 +21,18 @@ jobs:
           dotnet-version: 8.0.x
       - name: Build bundled Monotex
         run: dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableWindowsTargeting=true -p:AssemblyName=Monotex --output windows/dist/bundled
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress --yes
+      - name: Build Windows installer
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" windows/installer/Monote.iss'
       - name: Build framework-dependent Monote
         run: dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained false -p:PublishSingleFile=true -p:EnableWindowsTargeting=true -p:AssemblyName=Monote --output windows/dist/dependent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Monote-Windows-Installer
+          path: windows/dist/installer/Monote-Windows-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: Monotex-Windows-Bundled

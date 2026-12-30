@@ -43,6 +43,10 @@ jobs:
           python-version: "3.x"
       - name: Build bundled Windows app
         run: dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableWindowsTargeting=true -p:AssemblyName=Monotex --output windows/dist/bundled
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress --yes
+      - name: Build Windows installer
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" windows/installer/Monote.iss'
       - name: Build framework-dependent Windows app
         run: dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained false -p:PublishSingleFile=true -p:EnableWindowsTargeting=true -p:AssemblyName=Monote --output windows/dist/dependent
       - name: Package framework-dependent app
@@ -54,6 +58,7 @@ jobs:
       - name: Stage Windows release assets
         run: |
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Copy-Item windows/dist/installer/Monote-Windows-Setup.exe release-assets/
           Copy-Item windows/dist/bundled/Monotex.exe release-assets/
           Copy-Item windows/dist/Monote-Windows-Dependent.zip release-assets/
           Copy-Item dist/Monote-Windows-TUI.exe release-assets/
