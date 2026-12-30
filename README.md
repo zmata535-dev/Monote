@@ -25,6 +25,7 @@ To update, download the same app's new APK and install it over the existing app.
 ### Windows
 
 - **Installer:** download and run `Monote-Windows-Setup.exe`. It installs Monote and includes the .NET runtime.
+- **32-bit installer:** download and run `Monote-Windows-x86-Setup.exe` for 32-bit Windows. It includes the .NET runtime.
 - **Portable bundled app:** download `Monotex.exe` and run it. This includes the .NET runtime.
 - **Framework-dependent:** download and extract `Monote-Windows-Dependent.zip`, then run `Monote.exe`. Install the .NET 8 Desktop Runtime first if it is not already installed.
 - **Legacy terminal client:** download `Monote-Windows-TUI.exe` and run it from Command Prompt or Windows Terminal.
@@ -72,7 +73,7 @@ dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 -
 dotnet publish windows/Monote.csproj --configuration Release --runtime win-x64 --self-contained false -p:PublishSingleFile=true -p:AssemblyName=Monote --output windows/dist/dependent
 ```
 
-`windows/dist/installer/Monote-Windows-Setup.exe` installs the bundled app and includes the .NET runtime. `windows/dist/bundled/Monotex.exe` is the portable bundled app. `windows/dist/dependent/Monote.exe` requires the .NET 8 Desktop Runtime. The Windows workflow uploads all three variants; tagged releases include the installer and both app variants.
+`windows/dist/installer/Monote-Windows-Setup.exe` installs the bundled x64 app. `windows/dist/installer-x86/Monote-Windows-x86-Setup.exe` installs the bundled 32-bit app. Both include the .NET runtime. `windows/dist/bundled/Monotex.exe` is the portable bundled app. `windows/dist/dependent/Monote.exe` requires the .NET 8 Desktop Runtime. The Windows workflow uploads both installers and the other app variants; tagged releases include both installers and app variants.
 
 ## Sync behavior
 
